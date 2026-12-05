@@ -167,7 +167,8 @@ class ProgressionEngine {
     bar.position = Math.min(position, bar.max);
     bar.percent = bar.max > 0 ? Math.floor(100 * bar.position / bar.max) : 0;
     bar.remaining = Math.floor(bar.max - bar.position);
-    bar.time = roughTime(bar.max - bar.position);
+    const remaining = bar.max - bar.position;
+    bar.time = roughTime(name === "TaskBar" ? remaining / 1000 : remaining);
     switch (name) {
       case "ExpBar": bar.hint = `${bar.remaining} XP needed for next level`; break;
       case "EncumBar": bar.hint = `${bar.position}/${bar.max} cubits`; break;

@@ -4,13 +4,16 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "tsx watch main.ts"
+    "dev": "tsx watch main.ts",
+    "start": "node --import tsx main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/Progression.test.ts tests/SaveLoad.test.ts tests/Runner.test.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }
