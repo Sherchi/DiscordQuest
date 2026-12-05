@@ -7,7 +7,7 @@ const character = createCharacter({
   class: "Battle-Felon",
   seed: "example-character",
 });
-
+    
 console.log(character.Traits);
 console.log(character.Stats);
 console.log(character.Equips);
