@@ -1,0 +1,125 @@
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import type { CharacterSave, CharacterState } from "./CharacterState";
+import { createCharacter } from "./CreateCharacter";
+import { K } from "./GameData";
+import { advanceCharacter } from "./Progression";
+import { loadCharacter, saveCharacter } from "./SaveLoad";
+
+export interface PlayerKey {
+  guildId: string;
+  userId: string;
+}
+
+export interface CreatePlayerCharacterOptions extends PlayerKey {
+  name: string;
+  race: string;
+  class: string;
+}
+
+// Operations for the same character run in order within this Node process.
+const pendingOperations = new Map<string, Promise<unknown>>();
+
+/** Create one character per server/user pair. Existing saves are never replaced. */
+export async function createPlayerCharacter(
+  options: CreatePlayerCharacterOptions,
+  savesDirectory = "saves",
+): Promise<CharacterState> {
+  const filePath = characterPath(options, savesDirectory);
+  const name = options.name.trim();
+
+  if (!name) throw new Error("Character name cannot be empty.");
+
+  // GameData entries include metadata, e.g. "Land Squid|STR,HP Max".
+  if (!K.Races.some(entry => entry.split("|")[0] === options.race)) {
+    throw new Error(`Unknown race: ${options.race}`);
+  }
+
+  if (!K.Klasses.some(entry => entry.split("|")[0] === options.class)) {
+    throw new Error(`Unknown class: ${options.class}`);
+  }
+
+  return withCharacterLock(filePath, async () => {
+    if (await loadCharacter(filePath)) {
+      throw new Error("You already have a character in this server.");
+    }
+
+    const character = createCharacter({
+      name,
+      race: options.race,
+      class: options.class,
+      seed: randomUUID(),
+    });
+
+    const save: CharacterSave = {
+      schemaVersion: 1,
+      lastSimulatedAtMs: character.birthstamp,
+      character,
+    };
+
+    await saveCharacter(filePath, save);
+    return character;
+  });
+}
+
+/** Load a character, process all elapsed time, and persist the updated snapshot. */
+export async function getPlayerCharacter(
+  player: PlayerKey,
+  savesDirectory = "saves",
+): Promise<CharacterState | null> {
+  const filePath = characterPath(player, savesDirectory);
+
+  return withCharacterLock(filePath, async () => {
+    const save = await loadCharacter(filePath);
+    if (!save) return null;
+
+    // A backwards system-clock adjustment must not rewind the simulation cursor.
+    const now = Math.max(Date.now(), save.lastSimulatedAtMs);
+    const elapsedMs = now - save.lastSimulatedAtMs;
+
+    if (elapsedMs > 0) {
+      advanceCharacter(save.character, elapsedMs, { maxEvents: 0 });
+
+      save.lastSimulatedAtMs = now;
+      save.character.stamp = now;
+      save.character.date = new Date(now).toString();
+
+      await saveCharacter(filePath, save);
+    }
+
+    return save.character;
+  });
+}
+
+function characterPath(player: PlayerKey, savesDirectory: string): string {
+  // Accept Discord IDs and simple console-test IDs; reject path separators.
+  for (const [label, value] of [
+    ["guildId", player.guildId],
+    ["userId", player.userId],
+  ] as const) {
+    if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) {
+      throw new Error(`${label} must contain only letters, numbers, _ or -.`);
+    }
+  }
+
+  return resolve(savesDirectory, player.guildId, `${player.userId}.json`);
+}
+
+/** This queue protects one process; multiple bot processes need shared locking. */
+async function withCharacterLock<T>(
+  filePath: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const previous = pendingOperations.get(filePath) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(operation);
+
+  pendingOperations.set(filePath, next);
+
+  try {
+    return await next;
+  } finally {
+    if (pendingOperations.get(filePath) === next) {
+      pendingOperations.delete(filePath);
+    }
+  }
+}
