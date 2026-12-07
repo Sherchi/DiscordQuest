@@ -56,6 +56,15 @@ export interface GameData {
   readonly ImpressiveTitles: readonly string[];
 }
 
+export function listRaces(): readonly string[] {
+  return [...K.Races.map((entry) => entry.split("|")[0]!)];
+
+}
+
+export function listClasses(): readonly string[] {
+  return [...K.Klasses.map((entry) => entry.split("|")[0]!)];
+}
+
 /**
  * Original K tables copied without reordering, deduplication, or format changes.
  * Some generators favor earlier entries, so table order is part of the rules.

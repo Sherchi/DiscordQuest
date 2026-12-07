@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import type { CharacterSave, CharacterState } from "./CharacterState";
 import { createCharacter } from "./CreateCharacter";
-import { K } from "./GameData";
+import { K,listClasses,listRaces } from "./GameData";
 import { advanceCharacter } from "./Progression";
 import { loadCharacter, saveCharacter } from "./SaveLoad";
 
@@ -38,11 +38,11 @@ export async function createPlayerCharacter(
   if (!name) throw new Error("Character name cannot be empty.");
 
   // GameData entries include metadata, e.g. "Land Squid|STR,HP Max".
-  if (!K.Races.some(entry => entry.split("|")[0] === options.race)) {
+  if (listRaces().includes(options.race)) {
     throw new Error(`Unknown race: ${options.race}`);
   }
 
-  if (!K.Klasses.some(entry => entry.split("|")[0] === options.class)) {
+  if (!listClasses().includes(options.class)) {
     throw new Error(`Unknown class: ${options.class}`);
   }
 
