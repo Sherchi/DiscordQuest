@@ -3,14 +3,10 @@ import {
   DiscordAPIError,
   Events,
   GatewayIntentBits,
-  PermissionFlagsBits,
-  RESTJSONErrorCodes,
   type Interaction,
 } from "discord.js";
 import type { BotConfig } from "../config";
 import type { CharacterServiceApi } from "../game/CharacterService";
-import type { GuildServiceApi } from "../game/GuildService";
-import type { GuildAccessProvider, GuildActor } from "../game/GuildState";
 import {
   buildCommandDefinitions,
   registerCommands,
@@ -24,10 +20,9 @@ type DiscordInteraction = Interaction;
 
 export interface BotServices {
   characters: CharacterServiceApi;
-  guilds: GuildServiceApi;
 }
 
-export interface BotHandle extends GuildAccessProvider {
+export interface BotHandle {
   client: DiscordClient;
   services: BotServices;
   pending: Set<Promise<void>>;
@@ -55,8 +50,6 @@ export async function startBot(
     pending: new Set<Promise<void>>(),
     stopping: false,
     stopPromise: null,
-    isBotInstalled,
-    getMemberAccess,
   };
 
   handles.set(client, handle);
@@ -166,49 +159,6 @@ function onClientError(error: unknown): void {
   });
 }
 
-// 6. Returned API: handle.isBotInstalled(guildId)
-// `this` is a TypeScript annotation; callers pass only guildId.
-function isBotInstalled(this: BotHandle, guildId: string): boolean {
-  // The connected client's guild cache records the bot's installed servers.
-  return !this.stopping && this.client.guilds.cache.has(guildId);
-}
-
-// 7. Returned API: handle.getMemberAccess(guildId, userId)
-async function getMemberAccess(
-  this: BotHandle,
-  guildId: string,
-  userId: string,
-): Promise<GuildActor | null> {
-  if (!this.isBotInstalled(guildId)) return null;
-
-  const guild = this.client.guilds.cache.get(guildId);
-  if (!guild || !guild.available) return null;
-
-  try {
-    // Force a current membership lookup and refresh role permissions.
-    const [member] = await Promise.all([
-      guild.members.fetch({ user: userId, force: true }),
-      guild.roles.fetch(),
-    ]);
-
-    if (!this.isBotInstalled(guildId)) return null;
-
-    return {
-      guildId,
-      userId: member.id,
-    };
-  } catch (error) {
-    if (
-      error instanceof DiscordAPIError &&
-      (error.code === RESTJSONErrorCodes.UnknownMember ||
-        error.code === RESTJSONErrorCodes.UnknownGuild 
-      )
-    ) {
-      return null;
-    }
-
-    // An outage or unexpected failure is not proof of missing membership.
-    onClientError(error);
-    throw error;
-  }
-}
+// 6. Deferred in the UML: isBotInstalled(guildId).
+// 7. Deferred in the UML: getMemberAccess(guildId, userId).
+// Character commands do not need these dashboard/guild-access methods.

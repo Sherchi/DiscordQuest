@@ -8,7 +8,7 @@
     "start": "node --import tsx main.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/Progression.test.ts tests/SaveLoad.test.ts tests/Runner.test.ts tests/Bot.test.ts",
-    "bot": "node --env-file=.env --import tsx bot/Bot.ts",
+    "bot": "node --env-file=.env --import tsx main.ts",
     "bot:register": "node --env-file=.env --import tsx bot/Bot.ts --register"
   },
   "keywords": [],

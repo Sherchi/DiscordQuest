@@ -17,6 +17,13 @@ export interface CreatePlayerCharacterOptions extends PlayerKey {
   class: string;
 }
 
+// The character operations passed to the bot and its command handlers.
+// `typeof` keeps this contract aligned with the functions below.
+export interface CharacterServiceApi {
+  createPlayerCharacter: typeof createPlayerCharacter;
+  getPlayerCharacter: typeof getPlayerCharacter;
+}
+
 // Operations for the same character run in order within this Node process.
 const pendingOperations = new Map<string, Promise<unknown>>();
 
