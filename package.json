@@ -7,14 +7,24 @@
     "dev": "tsx watch main.ts",
     "start": "node --import tsx main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test tests/Progression.test.ts tests/SaveLoad.test.ts tests/Runner.test.ts"
+    "test": "node --import tsx --test tests/Progression.test.ts tests/SaveLoad.test.ts tests/Runner.test.ts tests/Bot.test.ts",
+    "bot": "node --env-file=.env --import tsx bot/Bot.ts",
+    "bot:register": "node --env-file=.env --import tsx bot/Bot.ts --register"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.20.7",
+    "eslint": "^10.16.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "discord.js": "14.28.1"
+  },
+  "engines": {
+    "node": ">=24.17.0"
   }
 }

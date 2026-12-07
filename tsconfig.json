@@ -13,6 +13,6 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["main.ts", "game/**/*.ts", "tests/**/*.ts"],
+  "include": ["main.ts", "game/**/*.ts", "bot/**/*.ts", "tests/**/*.ts"],
   "exclude": ["node_modules", "reference", "dist", "saves"]
 }

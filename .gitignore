@@ -1,3 +1,7 @@
 node_modules/
 dist/
 saves/
+.env
+.env.*
+!.env.example
+./Keys.txt
