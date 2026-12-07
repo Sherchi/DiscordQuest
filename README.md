@@ -1,195 +1,317 @@
 # DiscordQuest
 
-A persistent Progress Quest character simulator with a Discord bot for character
-creation and status. Both use the same creation, progression, and storage functions.
+A Progress Quest-inspired idle RPG built with TypeScript and Discord. Each Discord
+server is a guild, and each player owns one character per server, identified by
+`(guildId, userId)`. Characters gain experience, equipment, spells, and personal
+quest progress automatically.
 
-Use Node.js 24.17 or later for this build. Install dependencies:
+The target game adds shared guild quests and upgrades while keeping Discord as
+the main interface. Players do not need daily check-ins or an energy allowance.
+An authenticated web dashboard is an optional way to view progress.
+
+## Project status
+
+The UML describes the first complete build. This repository already contains the
+character engine and an initial Discord adapter; shared guild progression is
+still planned.
+
+| Area | Current state |
+| --- | --- |
+| Character creation, personal progression, and independent seeded RNG | Implemented |
+| Per-server/user ownership and JSON save/load | Implemented |
+| Discord `/create`, race/class autocomplete, and `/character` embeds | Implemented |
+| Two-player console verification and automated tests | Implemented |
+| Shared guild quests, renown, upgrades, and guild commands | Planned |
+| Transactional storage, shared progression coordinator, and scheduler | Planned |
+| Discord login and read-only web dashboard | Optional, planned |
+
+There is a known character-creation validation issue in the current prototype;
+see [Development checks](#development-checks) before trying a live creation test.
+
+## Run the current prototype
+
+Use **Node.js 24.17.0 or later**, as required by `package.json`.
 
 ```sh
 npm ci
 ```
 
-Run your own console program with automatic restarts after source edits:
+### Configure Discord
 
-```sh
-npm run dev
-```
-
-Or run it without a watcher:
-
-```sh
-npm start
-```
-
-The console program runs a two-player check once and exits. It creates Darwin
-and Mira when their test saves are missing, checks duplicate creation cannot
-overwrite either save, and verifies that updating one player leaves the other
-save untouched. Dedicated files are stored under
-`saves/two-player-check/test-server/`.
-
-Run `npm start`, let it exit, wait a minute, then run `npm start` again. The next
-run loads both characters, checks their identities, and verifies exact elapsed
-time catch-up. It also checks repeated retrieval does not award the same time
-twice. A few new milliseconds between requests are legitimate progress.
-
-The expected result is calculated on a clone, so the verification never grants
-extra time to a saved character. Failures print `[FAIL]` and set a nonzero exit
-code; successful checks print `[PASS]`.
-
-Player IDs, names, races, and classes are in `main.ts`. Existing test characters
-are kept between runs. To use a fresh independent test directory:
-
-```sh
-npm start -- --save-dir saves/another-two-player-check
-```
-
-Show the available option:
-
-```sh
-npm start -- --help
-```
-
-Run one process per save file. JSON snapshots are written to a temporary file
-and renamed into place; invalid data and unsupported versions are reported
-instead of being replaced with a new character. Keep saves if you want to retain
-progress; they are deliberately excluded from Git.
-
-Type checking does not generate JavaScript files:
-
-```sh
-npm run typecheck
-npm test
-```
-
-The tests cover elapsed-time consistency, independent characters, save/load,
-mid-activity resume, the millisecond display fix, and command-line restart/error
-behavior. They use temporary directories, separate from your normal save.
-
-## Files
-
-- `game/CharacterState.ts`: saved character types and versioned save wrapper.
-- `game/CreateCharacter.ts`: seeded initialization.
-- `game/GameData.ts`: shared content tables.
-- `game/Random.ts`: per-character random generator.
-- `game/Progression.ts`: time-driven simulation, with no file or network access.
-- `game/SaveLoad.ts`: validation and JSON snapshot storage.
-- `game/CharacterService.ts`: per-player creation and idle catch-up.
-- `main.ts`: the persistent two-player verification program.
-- `reference/`: upstream code kept as a reference; it is not the entry point.
-
-The current 1.1 level-growth curve is preserved. Upstream Progress Quest source
-and data retain their copyright and permission notices in the relevant files.
-
-## First Discord bot: character creation and status
-
-The console check above stays available with `npm start`. The bot adds two
-server commands using the same CharacterService:
-
-- `/create name:<name> race:<race> class:<class>` creates your character in
-  that server. Race and class inputs offer autocomplete. Existing characters
-  are preserved when creation is attempted again.
-- `/character` catches up and shows your current character, stats, equipment,
-  spells, inventory, activity, personal quest, and plot progress.
-
-The character sheet is a public snapshot posted in the channel where the command
-is used. Run `/character` again for an updated snapshot. Idle time is processed
-from saved timestamps, including time while the bot is stopped. This stage does
-not introduce shared guild quests, upgrades, a scheduler, or a database.
-
-### 1. Create and invite your application
-
-1. Open the [Discord Developer Portal](https://discord.com/developers/applications)
-   and create an application.
-2. Under General Information, copy its Application ID. Under Bot, generate/copy
-   its bot token.
-3. In Installation, enable Guild Install. Its install settings need the `bot`
-   and `applications.commands` scopes. Grant View Channels, Send Messages, and
-   Embed Links in the channel you will test in.
-4. Open the provided install link and add the bot to your test server.
-5. Enable Developer Mode in your Discord client's Advanced settings. Right-click
-   the test server and copy its server ID.
-
-This version connects through the Discord Gateway. Keep the Interactions
-Endpoint URL unset; it does not need a public HTTP server or a tunnel. The client
-requests only the Guilds intent. Message Content and Server Members privileged
-intents are not needed for these commands.
-
-### 2. Configure your local environment
-
-Copy `.env.example` to `.env` in the project root, then fill in:
+1. Create an application in the
+   [Discord Developer Portal](https://discord.com/developers/applications).
+2. Under **Bot**, generate or copy the bot token.
+3. Enable **Guild Install** with the `bot` and `applications.commands` scopes.
+   Grant **View Channels**, **Send Messages**, and **Embed Links** in the test
+   channel.
+4. Use the application's installation link to add it to your test server.
+5. Create a file named `.env` in the project root:
 
 ```dotenv
 DISCORD_TOKEN=your_bot_token
 DISCORDQUEST_SAVE_DIR=saves/discord
 ```
 
-Keep the token in that local file; `.env` files are excluded from Git. The
-optional directory setting defaults to
-`saves/discord/<server-id>/<user-id>.json`, separate from the console check.
+`DISCORD_TOKEN` is required. `DISCORDQUEST_SAVE_DIR` is optional and defaults to
+`saves/discord`. Environment files and saves are excluded from Git.
 
-The Client ID (Application ID) identifies the app in its installation link.
-Once connected, discord.js supplies the application ID for command registration.
-The Client Secret is unused in this Gateway bot; a future dashboard OAuth flow
-may use it. Neither ID nor secret is passed to `client.login`.
+The bot connects through the Discord Gateway using only the Guilds intent.
+Leave the **Interactions Endpoint URL** unset. This build does not require a
+public HTTP server, a tunnel, privileged Message Content or Server Members
+intents, or an OAuth client secret.
 
-### 3. Validate and run
+### Start the bot
 
 ```sh
-npm ci
-npm run typecheck
-npm test
 npm run bot
 ```
 
-`npm run bot` executes `main.ts --bot`, which loads configuration, binds the
-character service to the save directory, calls `startBot`, and installs shutdown
-hooks. `npm start` still runs the existing two-player console check. For help
-without a token or `.env` file, run `node --import tsx main.ts --help`.
+Wait for:
 
-Following the UML, `onReady` calls `registerCommands(client, definitions)` and
-startup waits for it to finish. Registration uses individual upserts for the
-two application-level commands, preserving unrelated command definitions.
-These commands support server installation and server channels only. For the
-first live test, install this application only in your private test server.
-This registration scope is application-wide: commands also become available in
-other servers where you install the app. There is no separate `bot:register`
-script in this UML implementation.
+```text
+Discord bot ready; command registration completed.
+```
 
-Wait for `Discord bot ready; command registration completed.` in the terminal.
-In your test server, use `/create`, enter a name, and select a race and class
-from the autocomplete suggestions. Then use `/character` to view the save.
-For example: name Darwin, race Land Squid, class Battle-Felon.
+Startup registers the two commands through the logged-in application's ID.
+Registration upserts each application-level command, preserving unrelated
+definitions. Commands are available in server channels wherever the app is
+installed; start with a private test server.
 
-Try `/create` again to confirm duplicate protection, then have a second account
-create a character. Stop the bot with Ctrl+C, restart it, and use `/character` to
-check catch-up. Shutdown finishes requests already in progress before closing.
-Run one bot process for a given save directory.
-
-### UML alignment in this phase
-
-| File | Implemented functions, in UML order |
+| Current command | Behavior |
 | --- | --- |
-| `main.ts` | `main`, `installShutdownHooks`, `stopApplication`; existing console helpers follow |
-| `config.ts` | `loadConfig`, `requiredString`; scheduler/web helpers deferred |
-| `bot/Bot.ts` | `startBot`, `stopBot`, `onReady`, `onInteraction`, `onClientError` |
-| `bot/Commands.ts` | `buildCommandDefinitions`, `registerCommands`, `handleCommand`, `handleAutocomplete`, `handleCreate`, `handleCharacter`, `getGuildContext`, `replyFailure` |
-| `bot/Views.ts` | `buildCharacterEmbed`, `buildErrorReply`, `formatProgress`, `formatEquipment`, `formatInventory`, `formatSpells`, `formatQuestHistory`, `fitEmbed` |
+| `/create name:<name> race:<race> class:<class>` | Creates the caller's character in this server. Race and class offer autocomplete; duplicate creation preserves the existing save. |
+| `/character` | Catches up the caller's saved character and posts a public snapshot of stats, equipment, spells, inventory, activity, personal quest, and plot progress. |
 
-Guild services, guild commands, the guild embed, and both returned guild-access
-methods are deferred. No guild-management permissions or server-setting edits
-are implemented. `getGuildContext` temporarily returns `PlayerKey` (server/user
-IDs), rather than the future `GuildActor` permission object.
+Server and user IDs come from the Discord interaction. Commands do not accept
+an owner ID and cannot be used in direct messages. Character sheets are
+snapshots; use `/character` again to refresh them.
 
-`BotServices` contains only `characters: CharacterServiceApi`. The bootstrap
-binds its functions to the configured save directory. `AppConfig` currently
-contains `bot` and `savesDirectory`; database/scheduler/web configuration is
-future work. `CommandDefinition` and `EmbedPayload` are plain Discord API data
-objects; no extra command service interface or builder instance is required.
+Ctrl+C stops new interaction handling and waits for in-flight requests before
+disconnecting. Run one bot process for a given save directory.
 
-The tests use simulated interactions and the real local character service.
-Lifecycle checks mock the SDK's login, registration, and disconnect operations;
-they never connect to Discord or require a token. A live Discord test still
-needs your application, token, and installed bot.
+### Run the console verification
+
+```sh
+npm start
+```
+
+The console program runs a two-player check once and exits. It creates Darwin
+and Mira when their dedicated saves are missing, then checks duplicate
+protection, independent player state, retained identities, and exact elapsed-time
+catch-up without double credit. Successes print `[PASS]`; failures print
+`[FAIL]` and set a nonzero exit code.
+
+Run it again after a pause to check restart catch-up. Existing characters are
+kept between runs. Player IDs and creation options are in `main.ts`.
+
+```sh
+npm start -- --save-dir saves/another-two-player-check
+npm start -- --help
+```
+
+For automatic reruns after source edits:
+
+```sh
+npm run dev
+```
+
+This watches the console program. Use `npm run bot` for Discord.
+
+## Current persistence and idle time
+
+| Entry point | Default save location |
+| --- | --- |
+| Discord bot | `saves/discord/<server-id>/<user-id>.json` |
+| Console verification | `saves/two-player-check/test-server/<player-id>.json` |
+
+Each save wraps the original character state with `schemaVersion: 1` and
+`lastSimulatedAtMs`. The character also retains its own RNG state, so resuming
+or interleaving players preserves independent simulation results.
+
+Today, `getPlayerCharacter` loads the save, advances only the elapsed time since
+its saved cursor, and persists the result. Time while the bot is stopped is
+processed on the next retrieval. A backwards clock adjustment does not rewind
+the cursor. There is no background scheduler yet.
+
+`SaveLoad.ts` validates snapshots, writes to a temporary file, and renames it
+into place. Missing files return `null`; malformed saves and unsupported
+versions are reported and preserved. The in-memory operation queue protects
+updates within one Node process. The planned guild transaction layer replaces
+this per-character storage path when shared progression is added.
+
+## Target architecture from the UML
+
+All backend services run in one Node application. Discord and the optional web
+API call the same application services. A shared progression coordinator owns
+catch-up and persistence for a whole guild.
+
+The following diagram shows the **target dependencies**, including modules that
+are not implemented yet:
+
+```mermaid
+flowchart TD
+    Bot["Discord adapter"] --> Character["CharacterService"]
+    Bot --> Guild["GuildService"]
+    Api["Optional web API and auth"] --> Character
+    Api --> Guild
+    Character --> Coordinator["ProgressionService"]
+    Guild --> Coordinator
+    Scheduler["Shared scheduler"] --> Coordinator
+    Coordinator --> Personal["Progression.ts"]
+    Coordinator --> Shared["GuildProgression.ts"]
+    Coordinator --> Repository["GameRepository"]
+    Repository --> Database["Database"]
+    Repository --> Codec["StateCodec"]
+```
+
+### Module responsibilities
+
+Paths below follow the UML. **Extend** means the file already exists but its
+full target contract is not implemented.
+
+| Module | Status | Responsibility |
+| --- | --- | --- |
+| `main.ts` | Extend | Construct dependencies, start components once, and drain work before closing them. The console check remains available. |
+| `config.ts` | Extend | Parse typed settings once. Currently contains bot and save-directory settings; database, simulation, scheduler, and web settings come later. |
+| `game/CharacterState.ts` | Extend | Character/save types; add ownership and contribution wrappers without changing the engine's original state shape. |
+| `game/GameData.ts` | Extend | Shared content and race/class lookups; add guild quest and upgrade catalogs. |
+| `game/Random.ts` | Existing | Independent reproducible random streams with saved state. |
+| `game/CreateCharacter.ts` | Existing | Seeded character generation using the original rules. |
+| `game/Progression.ts` | Extend | Personal simulation and its internal `ProgressionEngine`; add next-boundary and immediate-transition APIs. |
+| `game/CharacterService.ts` | Refactor | Preserve `createPlayerCharacter` and `getPlayerCharacter`; bind them through `createCharacterService(deps)` to the shared coordinator. |
+| `game/GuildState.ts` | Planned | Guild state, quest/upgrade definitions, ownership summaries, snapshots, and update contracts. Types only. |
+| `game/GuildProgression.ts` | Planned | Pure guild rules: contribution, quest completion, successor selection, rewards, and upgrades. |
+| `game/GuildService.ts` | Planned | `getGuild`, `setGoal`, and `buyUpgrade`, with server-derived management authorization. |
+| `game/ProgressionService.ts` | Planned | `withCurrentGuild` for current-state actions and `catchUpGuild` for bounded background updates. |
+| `game/Errors.ts` | Planned | Shared expected error codes through `GameError` and `InvalidSaveError`. |
+| `storage/Database.ts` | Planned | Wrap a transactional database driver and apply versioned schema migrations. |
+| `storage/GameRepository.ts` | Planned | Serialize guild updates, load/save complete snapshots, and page guild IDs for the scheduler. |
+| `storage/StateCodec.ts` | Planned refactor | Reuse the existing runtime validator for character and guild encoding/decoding. |
+| `game/SaveLoad.ts` | Existing; adapt | Keep legacy JSON saves working through the shared codec; re-export validation/error names for compatibility. |
+| `bot/Bot.ts` | Extend | Client lifecycle and interaction routing; add guild-access methods for future authorization. |
+| `bot/Commands.ts` | Extend | Translate commands into service calls; add guild commands and management checks. |
+| `bot/Views.ts` | Extend | Format snapshots and expected errors; add the guild embed. |
+| `jobs/Scheduler.ts` | Planned | One non-overlapping loop that advances every guild fairly in bounded batches. |
+| `web/Auth.ts`, `web/Api.ts` | Optional | Discord login, server-side sessions/access checks, authenticated snapshots, and dashboard assets. |
+| `web/Dashboard.ts`, `web/WebTypes.ts` | Optional | Browser display and safe shared JSON types. |
+| `tests/` | Existing; extend | Deterministic fixtures, temporary storage, and coverage for each subsystem. |
+| `reference/` | Existing | Upstream source for consultation; excluded from the new runtime. |
+
+The UML's service factories run once during setup and return their operation
+objects. The current character operations are standalone functions bound to a
+save directory in `main.ts`. Their per-file path and lock helpers will be
+replaced by repository transactions in the final path.
+
+Most UML boxes represent files or type contracts. They do not each require a
+class or another service. `CharacterState.ts`, `GuildState.ts`, and
+`WebTypes.ts` contain data types; the personal engine remains an internal class
+inside `Progression.ts`.
+
+### Shared update contract
+
+The planned coordinator must keep character and guild progress consistent:
+
+1. Capture a fixed target time for the request. Serialize the guild update
+   through `GameRepository`, including first-time guild initialization.
+2. Load every registered character, including members who have never viewed
+   their character. Advance the guild and its members together.
+3. Split elapsed time at character activity, guild quest, and target-time
+   boundaries. Calculate contribution from levels and bonuses at each interval's
+   start. Settle immediate transitions without inventing elapsed time.
+4. Advance characters to the interval end, apply guild work and rewards, and
+   let changed levels or upgrades affect the next interval. Contribution comes
+   directly from time and rates; a capped display log never determines credit.
+5. Once catch-up reaches the target, run any create, goal, or upgrade action
+   against the current snapshot. The action only mutates that snapshot.
+   Commit guild/member cursors, RNG states, and mutations together before
+   sending Discord or HTTP replies.
+6. For large backlogs, commit bounded chunks and report the actual committed
+   cursor. If a request cannot finish, return retryable `UPDATING` after the
+   partial commit. Never apply an action to stale state, lose remaining time,
+   or roll back a chunk that should have been retained.
+
+Database uniqueness must enforce one character per `(guildId, userId)`.
+Transactions must serialize competing updates as well as commit their changes
+atomically. One transactional datastore serves all guilds; there is no process
+or database per server.
+
+### Planned guild behavior and commands
+
+A guild has one active shared quest. Completion grants passive renown and
+starts a successor automatically, carrying surplus work forward. Selecting a
+preferred next quest keeps progress on the active quest.
+
+`contributionRate(character, guild)` isolates the balance policy. An initial
+flat rate is acceptable; stronger-character contribution can be tuned later.
+Initial upgrades affect guild progression or contribution. The existing
+personal combat/equipment rules and 1.1 level-growth curve are retained.
+
+| Planned command | Behavior |
+| --- | --- |
+| `/guild` | Show guild level, active/preferred quest, renown, upgrades, and member contributions. |
+| `/goal` | Select a preferred next quest after catch-up; requires server-derived guild-management permission. |
+| `/upgrade` | Buy a guild upgrade with passively earned renown after catch-up; requires the same permission. |
+
+These commands are not registered in the current build. The bot derives
+membership and permissions on the server before calling the guild service.
+
+### Optional dashboard
+
+The dashboard comes after the bot experience. Discord OAuth and server-side
+sessions limit access to eligible servers where the bot is installed. Character
+ownership comes from the session; membership and permissions are checked on the
+server.
+
+The first dashboard is read-only for game actions. Viewing a snapshot can
+settle idle progress on the server, but creation, goals, and upgrades remain
+Discord actions. The browser may animate the current task up to its saved
+boundary; new tasks, rewards, and RNG outcomes come from fresh server snapshots.
+Only safe response types enter the browser bundle.
+
+## Build sequence
+
+- [x] Character engine, seeded RNG, and validated JSON persistence.
+- [x] Per-player create/get operations, console verification, and initial Discord adapter.
+- [ ] Resolve the current creation validation issue and add dedicated `CharacterService.test.ts` coverage.
+- [ ] Define `GuildState` and pure `GuildProgression` rules with a simple contribution policy.
+- [ ] Extract `StateCodec`; implement `Database`, migrations, and `GameRepository` against temporary real storage.
+- [ ] Implement `ProgressionService` and adapt character operations to its transactions.
+- [ ] Add `GuildService`, guild commands/views, and the single shared scheduler.
+- [ ] Add optional authentication, API, and dashboard modules.
+
+## Development checks
+
+```sh
+npm run typecheck
+npm test
+```
+
+Type checking does not emit JavaScript. Tests use deterministic fixtures and
+temporary directories, separate from normal saves. Discord lifecycle tests mock
+login, registration, and disconnect; they do not require a token or a network
+connection.
+
+**Known prototype issue:** `createPlayerCharacter` currently throws when
+`listRaces().includes(options.race)` is true, rejecting valid races such as
+Land Squid. This affects `/create`, the console check, and creation-dependent
+integration tests. The condition must reject unknown races instead.
+
+Current suites cover personal simulation, JSON validation/save-load,
+console restart/error behavior, command handling, views, and bot lifecycle.
+The UML adds dedicated character-service, guild-rule/service, coordinator,
+repository, codec, scheduler, command, and optional web tests. Key checks include:
+
+- Batch versus incremental simulation and independent RNG after resume.
+- Unviewed member credit, chronological rate changes, and no double credit from concurrent requests.
+- Unique ownership, first-guild serialization, atomic rollback, and chunked restart recovery.
+- Automatic successor quests, retained active quest progress, and authoritative upgrade costs.
+- Fair scheduler batches, isolated guild failures, and orderly shutdown.
+- Server-derived command ownership/permissions and authenticated dashboard access.
+
+## Attribution
+
+Upstream Progress Quest source and data retain their copyright and permission
+notices in the relevant files.
 
 Official references:
 [application commands](https://docs.discord.com/developers/interactions/application-commands),
