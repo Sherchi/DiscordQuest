@@ -1,7 +1,7 @@
 # DiscordQuest
 
-A local, persistent Progress Quest character simulator. The Discord integration
-can use the same creation, progression, and storage functions later.
+A persistent Progress Quest character simulator with a Discord bot for character
+creation and status. Both use the same creation, progression, and storage functions.
 
 Use Node.js 24.17 or later for this build. Install dependencies:
 
@@ -120,54 +120,76 @@ Copy `.env.example` to `.env` in the project root, then fill in:
 
 ```dotenv
 DISCORD_TOKEN=your_bot_token
-DISCORD_APPLICATION_ID=your_application_id
-DISCORD_GUILD_ID=your_test_server_id
 DISCORDQUEST_SAVE_DIR=saves/discord
 ```
 
-Keep the token in that local file; `.env` files are excluded from Git. IDs are
-strings. The directory setting is optional; bot saves default to
+Keep the token in that local file; `.env` files are excluded from Git. The
+optional directory setting defaults to
 `saves/discord/<server-id>/<user-id>.json`, separate from the console check.
 
-### 3. Register, then run
+The Client ID (Application ID) identifies the app in its installation link.
+Once connected, discord.js supplies the application ID for command registration.
+The Client Secret is unused in this Gateway bot; a future dashboard OAuth flow
+may use it. Neither ID nor secret is passed to `client.login`.
+
+### 3. Validate and run
 
 ```sh
 npm ci
 npm run typecheck
 npm test
-npm run bot:register
 npm run bot
 ```
 
-Registration uses individual upserts for `/create` and `/character` in the test
-server. It does not delete unrelated command definitions. Run registration again
-when command definitions change; ordinary bot restarts do not register commands.
-The configured server is only the command-registration target. Character
-ownership always comes from the server/user IDs in the received interaction.
+`npm run bot` executes `main.ts --bot`, which loads configuration, binds the
+character service to the save directory, calls `startBot`, and installs shutdown
+hooks. `npm start` still runs the existing two-player console check. For help
+without a token or `.env` file, run `node --import tsx main.ts --help`.
 
-Wait for the `Connected as ...` terminal message. In your test server, run:
+Following the UML, `onReady` calls `registerCommands(client, definitions)` and
+startup waits for it to finish. Registration uses individual upserts for the
+two application-level commands, preserving unrelated command definitions.
+These commands support server installation and server channels only. For the
+first live test, install this application only in your private test server.
+This registration scope is application-wide: commands also become available in
+other servers where you install the app. There is no separate `bot:register`
+script in this UML implementation.
 
-```text
-/create name:Darwin race:Land Squid class:Battle-Felon
-/character
-```
+Wait for `Discord bot ready; command registration completed.` in the terminal.
+In your test server, use `/create`, enter a name, and select a race and class
+from the autocomplete suggestions. Then use `/character` to view the save.
+For example: name Darwin, race Land Squid, class Battle-Felon.
 
 Try `/create` again to confirm duplicate protection, then have a second account
 create a character. Stop the bot with Ctrl+C, restart it, and use `/character` to
 check catch-up. Shutdown finishes requests already in progress before closing.
 Run one bot process for a given save directory.
 
-### The three bot files
+### UML alignment in this phase
 
-| File | Responsibility |
+| File | Implemented functions, in UML order |
 | --- | --- |
-| `bot/Bot.ts` | Configuration, registration mode, Discord connection, events, shutdown |
-| `bot/Commands.ts` | Command definitions, autocomplete, ownership from Discord, service calls |
-| `bot/Views.ts` | Format a character snapshot as an embed; no game calculations |
+| `main.ts` | `main`, `installShutdownHooks`, `stopApplication`; existing console helpers follow |
+| `config.ts` | `loadConfig`, `requiredString`; scheduler/web helpers deferred |
+| `bot/Bot.ts` | `startBot`, `stopBot`, `onReady`, `onInteraction`, `onClientError` |
+| `bot/Commands.ts` | `buildCommandDefinitions`, `registerCommands`, `handleCommand`, `handleAutocomplete`, `handleCreate`, `handleCharacter`, `getGuildContext`, `replyFailure` |
+| `bot/Views.ts` | `buildCharacterEmbed`, `buildErrorReply`, `formatProgress`, `formatEquipment`, `formatInventory`, `formatSpells`, `formatQuestHistory`, `fitEmbed` |
 
-The added tests use simulated interactions and the real local character service;
-they do not connect to Discord or need a token. A live Discord test still needs
-your application, token, and test server.
+Guild services, guild commands, the guild embed, and both returned guild-access
+methods are deferred. No guild-management permissions or server-setting edits
+are implemented. `getGuildContext` temporarily returns `PlayerKey` (server/user
+IDs), rather than the future `GuildActor` permission object.
+
+`BotServices` contains only `characters: CharacterServiceApi`. The bootstrap
+binds its functions to the configured save directory. `AppConfig` currently
+contains `bot` and `savesDirectory`; database/scheduler/web configuration is
+future work. `CommandDefinition` and `EmbedPayload` are plain Discord API data
+objects; no extra command service interface or builder instance is required.
+
+The tests use simulated interactions and the real local character service.
+Lifecycle checks mock the SDK's login, registration, and disconnect operations;
+they never connect to Discord or require a token. A live Discord test still
+needs your application, token, and installed bot.
 
 Official references:
 [application commands](https://docs.discord.com/developers/interactions/application-commands),

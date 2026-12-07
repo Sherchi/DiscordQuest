@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { startBot, stopBot, type BotHandle, type BotServices } from "./bot/Bot";
+import { loadConfig } from "./config";
 import {
   createPlayerCharacter,
   getPlayerCharacter,
@@ -11,6 +13,12 @@ import {
 import type { CharacterSave, CharacterState } from "./game/CharacterState";
 import { advanceCharacter } from "./game/Progression";
 import { loadCharacter } from "./game/SaveLoad";
+
+interface AppHandles {
+  bot: BotHandle;
+  stopping: boolean;
+  stopPromise: Promise<void> | null;
+}
 
 // These dedicated test IDs keep this check separate from your usual character.
 const PLAYERS = [
@@ -30,9 +38,11 @@ const PLAYERS = [
   },
 ] as const satisfies readonly CreatePlayerCharacterOptions[];
 
-async function main(): Promise<void> {
+// 1. Export: main
+export async function main(): Promise<void> {
   const { values } = parseArgs({
     options: {
+      bot: { type: "boolean", default: false },
       "save-dir": { type: "string" },
       help: { type: "boolean", default: false },
     },
@@ -42,10 +52,52 @@ async function main(): Promise<void> {
   if (values.help) {
     console.log("Usage: npm start -- [--save-dir path]");
     console.log("Default: saves/two-player-check. Runs the checks once, then exits.");
+    console.log("npm run bot — connect to Discord and register /create and /character.");
+    console.log("Bot configuration: DISCORD_TOKEN; optional DISCORDQUEST_SAVE_DIR.");
     return;
   }
 
-  const directory = resolve(values["save-dir"] ?? "saves/two-player-check");
+  if (!values.bot) {
+    await runTwoPlayerCheck(resolve(values["save-dir"] ?? "saves/two-player-check"));
+    return;
+  }
+
+  const config = loadConfig(process.env);
+  const directory = values["save-dir"] ? resolve(values["save-dir"]) : config.savesDirectory;
+  const services: BotServices = {
+    characters: {
+      createPlayerCharacter: (options) => createPlayerCharacter(options, directory),
+      getPlayerCharacter: (player) => getPlayerCharacter(player, directory),
+    },
+  };
+  const bot = await startBot(config.bot, services);
+  installShutdownHooks({ bot, stopping: false, stopPromise: null });
+  console.log(`Character saves: ${directory}. Press Ctrl+C to stop.`);
+}
+
+// 2. Private helper: installShutdownHooks
+function installShutdownHooks(handles: AppHandles): void {
+  const shutdown = () => {
+    void stopApplication(handles).catch(() => {
+      console.error("Bot shutdown failed.");
+      process.exitCode = 1;
+    });
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}
+
+// 3. Private helper: stopApplication
+async function stopApplication(handles: AppHandles): Promise<void> {
+  if (handles.stopPromise === null) {
+    handles.stopping = true;
+    handles.stopPromise = stopBot(handles.bot);
+  }
+  await handles.stopPromise;
+}
+
+// Existing console verification stays available alongside the UML bootstrap.
+async function runTwoPlayerCheck(directory: string): Promise<void> {
   console.log(`Two-player check. Saves: ${directory}`);
 
   // 1. Create missing players; keep existing saves for the next restart check.
@@ -152,6 +204,15 @@ function identity(character: CharacterState) {
 }
 
 main().catch((error: unknown) => {
-  console.error("[FAIL]", error instanceof Error ? error.message : String(error));
+  if (process.argv.includes("--bot")) {
+    // Configuration errors use a fixed message; never dump bot credentials or
+    // raw SDK request details into the startup log.
+    const message = !process.env.DISCORD_TOKEN?.trim()
+      ? "Set DISCORD_TOKEN in your local .env file first."
+      : "Bot startup failed. See the operational error above.";
+    console.error("[FAIL]", message);
+  } else {
+    console.error("[FAIL]", error instanceof Error ? error.message : String(error));
+  }
   process.exitCode = 1;
 });
