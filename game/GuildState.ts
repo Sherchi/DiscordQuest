@@ -6,7 +6,7 @@ export type GuildState  = {
     guildName: string,
     guildLevel: number,
     guildMemberCount: number,
-    activeQuest: string,
+    activeQuest: GuildQuestState | null;
     lastSimulatedAtMs: number,
 }
 
@@ -14,19 +14,26 @@ export type GuildQuestState = {
     instanceId: string,
     definitionId: string,
     progress: number,
+    target: number;
     startedAtMs: number,
 }
 
-export type GuildUpdateState = {
+export type GuildUpgradeState = {
     upgradeId: string,
     level: number,
 }
 
-export type guildMemberSummary = {
+export type GuildMemberSummary = {
     userId: string,
     userName: CharacterTraits["Name"],
     userLevel: CharacterTraits["Level"],
     userRace: CharacterTraits["Race"],
     userClass: CharacterTraits["Class"],
     contribution: number,
+}
+
+export type GuildContribution = {
+    userId: string,
+    elapsedMs: number,
+    contributionPoints: number,
 }
