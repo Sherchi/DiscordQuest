@@ -38,7 +38,7 @@ export async function createPlayerCharacter(
   if (!name) throw new Error("Character name cannot be empty.");
 
   // GameData entries include metadata, e.g. "Land Squid|STR,HP Max".
-  if (listRaces().includes(options.race)) {
+  if (!listRaces().includes(options.race)) {
     throw new Error(`Unknown race: ${options.race}`);
   }
 
