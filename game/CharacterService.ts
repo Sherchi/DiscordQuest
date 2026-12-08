@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import type { CharacterSave, CharacterState } from "./CharacterState";
 import { createCharacter } from "./CreateCharacter";
-import { K,listClasses,listRaces } from "./GameData";
+import { listClasses,listRaces } from "./GameData";
 import { advanceCharacter } from "./Progression";
 import { loadCharacter, saveCharacter } from "./SaveLoad";
 

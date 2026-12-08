@@ -3,13 +3,8 @@ import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { CharacterSave } from "./CharacterState";
 import { K } from "./GameData";
-
-export class InvalidSaveError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = "InvalidSaveError";
-  }
-}
+import { InvalidSaveError } from "./Error";
+export { InvalidSaveError } from "./Error";
 
 /** Return null only when the file does not exist. Invalid saves are errors. */
 export async function loadCharacter(filePath: string): Promise<CharacterSave | null> {
