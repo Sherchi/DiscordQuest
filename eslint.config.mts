@@ -21,6 +21,7 @@ export default defineConfig([
 			"@stylistic/indent": ["error", "tab"],
 			"no-tabs": "off",
 			"@stylistic/no-tabs": "off",
+			"@typescript-eslint/no-unused-vars": "warn",
 		},
 	},
 ]);

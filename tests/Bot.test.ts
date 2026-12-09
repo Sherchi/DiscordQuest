@@ -4,13 +4,13 @@ import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import {
-  Client,
-  Events,
-  MessageFlags,
-  type AutocompleteInteraction,
-  type ChatInputCommandInteraction,
-  type APIEmbed,
-  type ClientApplication,
+	Client,
+	Events,
+	MessageFlags,
+	type AutocompleteInteraction,
+	type ChatInputCommandInteraction,
+	type APIEmbed,
+	type ClientApplication,
 } from "discord.js";
 import { buildCommandDefinitions, handleAutocomplete, handleCommand, registerCommands, type CommandDefinition } from "../bot/Commands";
 import { startBot, stopBot, type BotServices } from "../bot/Bot";
@@ -22,299 +22,299 @@ import { loadCharacter } from "../game/SaveLoad";
 import { makeSave, temporarySave } from "./helpers";
 
 interface Reply {
-  content?: string;
-  embeds?: APIEmbed[];
-  flags?: number;
-  allowedMentions?: { parse: string[] };
+	content?: string;
+	embeds?: APIEmbed[];
+	flags?: number;
+	allowedMentions?: { parse: string[] };
 }
 
 function command(name: string, values: Record<string, string> = {}, guildId: string | null = "111", userId = "222") {
-  const messages: Reply[] = [];
-  const mock = {
-    commandName: name,
-    isChatInputCommand: () => true,
-    isAutocomplete: () => false,
-    guildId,
-    user: { id: userId },
-    deferred: false,
-    replied: false,
-    options: {
-      getString(key: string, required = false) {
-        const value = values[key];
-        if (required && value === undefined) throw new Error(`Missing test option ${key}`);
-        return value ?? null;
-      },
-    },
-    async deferReply() { mock.deferred = true; },
-    async reply(payload: Reply) { mock.replied = true; messages.push(payload); },
-    async editReply(payload: Reply) { mock.replied = true; messages.push(payload); },
-  };
-  return { interaction: mock as unknown as ChatInputCommandInteraction, messages, mock };
+	const messages: Reply[] = [];
+	const mock = {
+		commandName: name,
+		isChatInputCommand: () => true,
+		isAutocomplete: () => false,
+		guildId,
+		user: { id: userId },
+		deferred: false,
+		replied: false,
+		options: {
+			getString(key: string, required = false) {
+				const value = values[key];
+				if (required && value === undefined) throw new Error(`Missing test option ${key}`);
+				return value ?? null;
+			},
+		},
+		async deferReply() { mock.deferred = true; },
+		async reply(payload: Reply) { mock.replied = true; messages.push(payload); },
+		async editReply(payload: Reply) { mock.replied = true; messages.push(payload); },
+	};
+	return { interaction: mock as unknown as ChatInputCommandInteraction, messages, mock };
 }
 
 function boundServices(directory: string): BotServices {
-  return {
-    characters: {
-      createPlayerCharacter: (options) => createPlayerCharacter(options, directory),
-      getPlayerCharacter: (player) => getPlayerCharacter(player, directory),
-    },
-  };
+	return {
+		characters: {
+			createPlayerCharacter: (options) => createPlayerCharacter(options, directory),
+			getPlayerCharacter: (player) => getPlayerCharacter(player, directory),
+		},
+	};
 }
 
 test("command definitions expose only create and character with race/class autocomplete", () => {
-  const definitions = buildCommandDefinitions();
-  assert.deepEqual(definitions.map(command => command.name), ["create", "character"]);
-  const options = definitions[0]?.options;
-  assert.ok(options);
-  assert.deepEqual(options.map(option => option.name), ["name", "race", "class"]);
-  assert.ok(options.every(option => option.required));
-  assert.equal((options[1] as { autocomplete?: boolean }).autocomplete, true);
-  assert.equal((options[2] as { autocomplete?: boolean }).autocomplete, true);
+	const definitions = buildCommandDefinitions();
+	assert.deepEqual(definitions.map(command => command.name), ["create", "character"]);
+	const options = definitions[0]?.options;
+	assert.ok(options);
+	assert.deepEqual(options.map(option => option.name), ["name", "race", "class"]);
+	assert.ok(options.every(option => option.required));
+	assert.equal((options[1] as { autocomplete?: boolean }).autocomplete, true);
+	assert.equal((options[2] as { autocomplete?: boolean }).autocomplete, true);
 });
 
 test("registration upserts the application commands using the ready SDK client", async () => {
-  const calls: CommandDefinition[] = [];
-  const client = {
-    isReady: () => true,
-    application: { commands: {
-      async create(definition: CommandDefinition) { calls.push(definition); },
-      async set() { throw new Error("Must preserve unrelated commands"); },
-    } },
-  } as unknown as Client;
-  const definitions = buildCommandDefinitions();
-  await registerCommands(client, definitions);
-  assert.deepEqual(calls, definitions);
-  assert.deepEqual(calls.map(definition => definition.name), ["create", "character"]);
+	const calls: CommandDefinition[] = [];
+	const client = {
+		isReady: () => true,
+		application: { commands: {
+			async create(definition: CommandDefinition) { calls.push(definition); },
+			async set() { throw new Error("Must preserve unrelated commands"); },
+		} },
+	} as unknown as Client;
+	const definitions = buildCommandDefinitions();
+	await registerCommands(client, definitions);
+	assert.deepEqual(calls, definitions);
+	assert.deepEqual(calls.map(definition => definition.name), ["create", "character"]);
 });
 
 test("create derives ownership from Discord and defers before doing service work", async () => {
-  const request = command("create", { name: " Darwin ", race: "land squid", class: "battle-felon", userId: "spoofed", guildId: "spoofed" });
-  const calls: unknown[] = [];
-  const service: BotServices["characters"] = {
-    async createPlayerCharacter(options) {
-      assert.equal(request.mock.deferred, true);
-      calls.push(options);
-      return makeSave().character;
-    },
-    async getPlayerCharacter() { throw new Error("Unexpected retrieval"); },
-  };
-  await handleCommand(request.interaction, { characters: service });
-  assert.deepEqual(calls, [{ guildId: "111", userId: "222", name: "Darwin", race: "Land Squid", class: "Battle-Felon" }]);
-  assert.equal(request.messages.at(-1)?.embeds?.length, 1);
-  assert.deepEqual(request.messages.at(-1)?.allowedMentions, { parse: [] });
+	const request = command("create", { name: " Darwin ", race: "land squid", class: "battle-felon", userId: "spoofed", guildId: "spoofed" });
+	const calls: unknown[] = [];
+	const service: BotServices["characters"] = {
+		async createPlayerCharacter(options) {
+			assert.equal(request.mock.deferred, true);
+			calls.push(options);
+			return makeSave().character;
+		},
+		async getPlayerCharacter() { throw new Error("Unexpected retrieval"); },
+	};
+	await handleCommand(request.interaction, { characters: service });
+	assert.deepEqual(calls, [{ guildId: "111", userId: "222", name: "Darwin", race: "Land Squid", class: "Battle-Felon" }]);
+	assert.equal(request.messages.at(-1)?.embeds?.length, 1);
+	assert.deepEqual(request.messages.at(-1)?.allowedMentions, { parse: [] });
 });
 
 test("real command handlers create, preserve, and retrieve separate player saves", async t => {
-  const { directory } = await temporarySave(t);
-  const input = { name: "Darwin", race: "Land Squid", class: "Battle-Felon" };
-  const create = command("create", input);
-  await handleCommand(create.interaction, boundServices(directory));
-  const file = resolve(directory, "111", "222.json");
-  const original = await loadCharacter(file);
-  assert.ok(original);
-  assert.equal(original.character.Traits.Name, "Darwin");
-  const beforeDuplicate = await readFile(file, "utf8");
-  const duplicate = command("create", { ...input, name: "Replacement" });
-  await handleCommand(duplicate.interaction, boundServices(directory));
-  assert.match(duplicate.messages.at(-1)?.content ?? "", /already have a character/);
-  assert.equal(await readFile(file, "utf8"), beforeDuplicate);
-  const second = command("create", { ...input, name: "Mira" }, "111", "333");
-  await handleCommand(second.interaction, boundServices(directory));
-  assert.equal((await loadCharacter(resolve(directory, "111", "333.json")))?.character.Traits.Name, "Mira");
-  const read = command("character");
-  await handleCommand(read.interaction, boundServices(directory));
-  assert.match(read.messages.at(-1)?.embeds?.[0]?.title ?? "", /Darwin/);
-  assert.equal((await loadCharacter(file))?.character.birthstamp, original.character.birthstamp);
+	const { directory } = await temporarySave(t);
+	const input = { name: "Darwin", race: "Land Squid", class: "Battle-Felon" };
+	const create = command("create", input);
+	await handleCommand(create.interaction, boundServices(directory));
+	const file = resolve(directory, "111", "222.json");
+	const original = await loadCharacter(file);
+	assert.ok(original);
+	assert.equal(original.character.Traits.Name, "Darwin");
+	const beforeDuplicate = await readFile(file, "utf8");
+	const duplicate = command("create", { ...input, name: "Replacement" });
+	await handleCommand(duplicate.interaction, boundServices(directory));
+	assert.match(duplicate.messages.at(-1)?.content ?? "", /already have a character/);
+	assert.equal(await readFile(file, "utf8"), beforeDuplicate);
+	const second = command("create", { ...input, name: "Mira" }, "111", "333");
+	await handleCommand(second.interaction, boundServices(directory));
+	assert.equal((await loadCharacter(resolve(directory, "111", "333.json")))?.character.Traits.Name, "Mira");
+	const read = command("character");
+	await handleCommand(read.interaction, boundServices(directory));
+	assert.match(read.messages.at(-1)?.embeds?.[0]?.title ?? "", /Darwin/);
+	assert.equal((await loadCharacter(file))?.character.birthstamp, original.character.birthstamp);
 });
 
 test("viewing a missing character gives a creation prompt without creating a save", async t => {
-  const { directory } = await temporarySave(t);
-  const request = command("character");
-  await handleCommand(request.interaction, boundServices(directory));
-  assert.match(request.messages.at(-1)?.content ?? "", /Use \/create/);
-  assert.deepEqual(await readdir(directory), []);
+	const { directory } = await temporarySave(t);
+	const request = command("character");
+	await handleCommand(request.interaction, boundServices(directory));
+	assert.match(request.messages.at(-1)?.content ?? "", /Use \/create/);
+	assert.deepEqual(await readdir(directory), []);
 });
 
 test("DM requests and invalid creation input are rejected before storage", async t => {
-  const { directory } = await temporarySave(t);
-  const dm = command("create", {}, null);
-  await handleCommand(dm.interaction, boundServices(directory));
-  assert.equal(dm.messages.at(-1)?.flags, MessageFlags.Ephemeral);
-  assert.match(dm.messages.at(-1)?.content ?? "", /inside a server/);
-  const invalid = command("create", { name: " ", race: "Unknown", class: "Unknown" });
-  await handleCommand(invalid.interaction, boundServices(directory));
-  assert.equal(invalid.mock.deferred, false);
-  assert.equal(invalid.messages.at(-1)?.flags, MessageFlags.Ephemeral);
-  assert.deepEqual(await readdir(directory), []);
+	const { directory } = await temporarySave(t);
+	const dm = command("create", {}, null);
+	await handleCommand(dm.interaction, boundServices(directory));
+	assert.equal(dm.messages.at(-1)?.flags, MessageFlags.Ephemeral);
+	assert.match(dm.messages.at(-1)?.content ?? "", /inside a server/);
+	const invalid = command("create", { name: " ", race: "Unknown", class: "Unknown" });
+	await handleCommand(invalid.interaction, boundServices(directory));
+	assert.equal(invalid.mock.deferred, false);
+	assert.equal(invalid.messages.at(-1)?.flags, MessageFlags.Ephemeral);
+	assert.deepEqual(await readdir(directory), []);
 });
 
 test("autocomplete filters canonical names without exposing stat metadata", async () => {
-  let choices: { name: string; value: string }[] = [];
-  let query = "SQUID";
-  const interaction = {
-    guildId: "111", commandName: "create",
-    options: { getFocused: () => ({ name: "race", value: query }) },
-    async respond(values: typeof choices) { choices = values; },
-  } as unknown as AutocompleteInteraction;
-  await handleAutocomplete(interaction);
-  assert.deepEqual(choices, [{ name: "Land Squid", value: "Land Squid" }]);
-  query = "";
-  await handleAutocomplete(interaction);
-  assert.ok(choices.length <= 25);
-  assert.ok(choices.every(choice => !choice.value.includes("|")));
+	let choices: { name: string; value: string }[] = [];
+	let query = "SQUID";
+	const interaction = {
+		guildId: "111", commandName: "create",
+		options: { getFocused: () => ({ name: "race", value: query }) },
+		async respond(values: typeof choices) { choices = values; },
+	} as unknown as AutocompleteInteraction;
+	await handleAutocomplete(interaction);
+	assert.deepEqual(choices, [{ name: "Land Squid", value: "Land Squid" }]);
+	query = "";
+	await handleAutocomplete(interaction);
+	assert.ok(choices.length <= 25);
+	assert.ok(choices.every(choice => !choice.value.includes("|")));
 });
 
 test("unexpected service errors give safe replies and leave internal details out of Discord", async t => {
-  t.mock.method(console, "error", () => undefined);
-  const request = command("character");
-  const service: BotServices["characters"] = {
-    async createPlayerCharacter() { throw new Error("Unexpected creation"); },
-    async getPlayerCharacter() { throw new Error("private/internal/path.json"); },
-  };
-  await handleCommand(request.interaction, { characters: service });
-  assert.match(request.messages.at(-1)?.content ?? "", /couldn't complete/);
-  assert.doesNotMatch(request.messages.at(-1)?.content ?? "", /private|internal|path/);
+	t.mock.method(console, "error", () => undefined);
+	const request = command("character");
+	const service: BotServices["characters"] = {
+		async createPlayerCharacter() { throw new Error("Unexpected creation"); },
+		async getPlayerCharacter() { throw new Error("private/internal/path.json"); },
+	};
+	await handleCommand(request.interaction, { characters: service });
+	assert.match(request.messages.at(-1)?.content ?? "", /couldn't complete/);
+	assert.doesNotMatch(request.messages.at(-1)?.content ?? "", /private|internal|path/);
 });
 
 test("character sheets fit Discord limits, preserve state, and distinguish capacity from time", () => {
-  const character = makeSave().character;
-  character.Traits.Name = "Long name ".repeat(300);
-  for (const key of Object.keys(character.Equips) as (keyof typeof character.Equips)[]) character.Equips[key] = "Impressive ".repeat(200);
-  character.Spells = Array.from({ length: 100 }, (_, i) => [`Spell ${i}`, "M".repeat(200)]);
-  character.Inventory.push(...Array.from({ length: 100 }, (_, i): [string, number] => [`loot ${i} ` + "x".repeat(100), i + 1]));
-  character.TaskBar = { position: 5581, max: 6000 };
-  const before = structuredClone(character);
-  const embed = buildCharacterEmbed(character);
-  assert.deepEqual(character, before);
-  assert.ok((embed.title?.length ?? 0) <= 256);
-  assert.ok((embed.fields?.length ?? 0) <= 25);
-  assert.ok(embed.fields?.every(field => field.value.length <= 1024));
-  const strings = [embed.title ?? "", embed.description ?? "", embed.footer?.text ?? "", ...(embed.fields?.flatMap(field => [field.name, field.value]) ?? [])];
-  assert.ok(strings.reduce((sum, value) => sum + value.length, 0) <= 6000);
-  assert.match(embed.fields?.find(field => field.name === "Activity")?.value ?? "", /0\.4s remaining/);
-  assert.ok(buildCharacterEmbed(makeSave().character).fields?.find(field => field.name === "Inventory")?.value.includes("cubits"));
+	const character = makeSave().character;
+	character.Traits.Name = "Long name ".repeat(300);
+	for (const key of Object.keys(character.Equips) as (keyof typeof character.Equips)[]) character.Equips[key] = "Impressive ".repeat(200);
+	character.Spells = Array.from({ length: 100 }, (_, i) => [`Spell ${i}`, "M".repeat(200)]);
+	character.Inventory.push(...Array.from({ length: 100 }, (_, i): [string, number] => [`loot ${i} ` + "x".repeat(100), i + 1]));
+	character.TaskBar = { position: 5581, max: 6000 };
+	const before = structuredClone(character);
+	const embed = buildCharacterEmbed(character);
+	assert.deepEqual(character, before);
+	assert.ok((embed.title?.length ?? 0) <= 256);
+	assert.ok((embed.fields?.length ?? 0) <= 25);
+	assert.ok(embed.fields?.every(field => field.value.length <= 1024));
+	const strings = [embed.title ?? "", embed.description ?? "", embed.footer?.text ?? "", ...(embed.fields?.flatMap(field => [field.name, field.value]) ?? [])];
+	assert.ok(strings.reduce((sum, value) => sum + value.length, 0) <= 6000);
+	assert.match(embed.fields?.find(field => field.name === "Activity")?.value ?? "", /0\.4s remaining/);
+	assert.ok(buildCharacterEmbed(makeSave().character).fields?.find(field => field.name === "Inventory")?.value.includes("cubits"));
 });
 
 test("bootstrap help and missing configuration exit before any Discord connection", () => {
-  const env = { ...process.env };
-  delete env.DISCORD_TOKEN;
-  const cwd = resolve(__dirname, "..");
-  const help = spawnSync(process.execPath, ["--import", "tsx", "main.ts", "--bot", "--help"], {
-    cwd, env, encoding: "utf8", timeout: 10_000,
-  });
-  assert.equal(help.status, 0, help.stderr);
-  assert.match(help.stdout, /npm run bot/);
-  const missing = spawnSync(process.execPath, ["--import", "tsx", "main.ts", "--bot"], {
-    cwd, env, encoding: "utf8", timeout: 10_000,
-  });
-  assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /Set DISCORD_TOKEN/);
+	const env = { ...process.env };
+	delete env.DISCORD_TOKEN;
+	const cwd = resolve(__dirname, "..");
+	const help = spawnSync(process.execPath, ["--import", "tsx", "main.ts", "--bot", "--help"], {
+		cwd, env, encoding: "utf8", timeout: 10_000,
+	});
+	assert.equal(help.status, 0, help.stderr);
+	assert.match(help.stdout, /npm run bot/);
+	const missing = spawnSync(process.execPath, ["--import", "tsx", "main.ts", "--bot"], {
+		cwd, env, encoding: "utf8", timeout: 10_000,
+	});
+	assert.notEqual(missing.status, 0);
+	assert.match(missing.stderr, /Set DISCORD_TOKEN/);
 });
 
 test("configuration supplies BotConfig.token and rejects an empty token", () => {
-  assert.deepEqual(loadConfig({ DISCORD_TOKEN: " unit-token ", DISCORDQUEST_SAVE_DIR: "test-saves" }), {
-    bot: { token: "unit-token" }, savesDirectory: resolve("test-saves"),
-  });
-  assert.throws(() => loadConfig({}), /Set DISCORD_TOKEN/);
-  assert.throws(() => loadConfig({ DISCORD_TOKEN: "  " }), /Set DISCORD_TOKEN/);
+	assert.deepEqual(loadConfig({ DISCORD_TOKEN: " unit-token ", DISCORDQUEST_SAVE_DIR: "test-saves" }), {
+		bot: { token: "unit-token" }, savesDirectory: resolve("test-saves"),
+	});
+	assert.throws(() => loadConfig({}), /Set DISCORD_TOKEN/);
+	assert.throws(() => loadConfig({ DISCORD_TOKEN: "  " }), /Set DISCORD_TOKEN/);
 });
 
 function mockDiscord(t: TestContext) {
-  const state = {
-    clients: [] as Client[],
-    destroyed: [] as Client[],
-    registrations: [] as CommandDefinition[],
-    loginFailure: null as Error | null,
-    register: async (_definition: CommandDefinition): Promise<void> => {},
-  };
-  t.mock.method(console, "log", () => undefined);
-  const errors = t.mock.method(console, "error", () => undefined);
-  t.mock.method(Client.prototype, "isReady", () => true);
-  t.mock.method(Client.prototype, "login", async function (this: Client, token?: string) {
-    state.clients.push(this);
-    if (state.loginFailure) throw state.loginFailure;
-    this.application = {
-      commands: {
-        async create(definition: CommandDefinition) {
-          state.registrations.push(definition);
-          await state.register(definition);
-          return {};
-        },
-      },
-    } as unknown as ClientApplication;
-    queueMicrotask(() => { this.emit(Events.ClientReady, this as Client<true>); });
-    return token ?? "unit-token";
-  });
-  t.mock.method(Client.prototype, "destroy", async function (this: Client) {
-    state.destroyed.push(this);
-  });
-  return { state, errors };
+	const state = {
+		clients: [] as Client[],
+		destroyed: [] as Client[],
+		registrations: [] as CommandDefinition[],
+		loginFailure: null as Error | null,
+		register: async (_definition: CommandDefinition): Promise<void> => {},
+	};
+	t.mock.method(console, "log", () => undefined);
+	const errors = t.mock.method(console, "error", () => undefined);
+	t.mock.method(Client.prototype, "isReady", () => true);
+	t.mock.method(Client.prototype, "login", async function (this: Client, token?: string) {
+		state.clients.push(this);
+		if (state.loginFailure) throw state.loginFailure;
+		this.application = {
+			commands: {
+				async create(definition: CommandDefinition) {
+					state.registrations.push(definition);
+					await state.register(definition);
+					return {};
+				},
+			},
+		} as unknown as ClientApplication;
+		queueMicrotask(() => { this.emit(Events.ClientReady, this as Client<true>); });
+		return token ?? "unit-token";
+	});
+	t.mock.method(Client.prototype, "destroy", async function (this: Client) {
+		state.destroyed.push(this);
+	});
+	return { state, errors };
 }
 
 test("startBot waits for registration and only registers once per client", async t => {
-  const { directory } = await temporarySave(t);
-  const { state } = mockDiscord(t);
-  let release!: () => void;
-  const registration = new Promise<void>(resolve => { release = resolve; });
-  state.register = async () => { await registration; };
-  let returned = false;
-  const started = startBot({ token: "unit-token" }, boundServices(directory));
-  void started.then(() => { returned = true; });
-  await nextTurn();
-  assert.equal(returned, false);
-  assert.equal(state.registrations.length, 1);
-  release();
-  const handle = await started;
-  assert.equal(state.registrations.length, 2);
-  handle.client.emit(Events.ClientReady, handle.client as Client<true>);
-  await nextTurn();
-  assert.equal(state.registrations.length, 2);
-  await stopBot(handle);
+	const { directory } = await temporarySave(t);
+	const { state } = mockDiscord(t);
+	let release!: () => void;
+	const registration = new Promise<void>(resolve => { release = resolve; });
+	state.register = async () => { await registration; };
+	let returned = false;
+	const started = startBot({ token: "unit-token" }, boundServices(directory));
+	void started.then(() => { returned = true; });
+	await nextTurn();
+	assert.equal(returned, false);
+	assert.equal(state.registrations.length, 1);
+	release();
+	const handle = await started;
+	assert.equal(state.registrations.length, 2);
+	handle.client.emit(Events.ClientReady, handle.client as Client<true>);
+	await nextTurn();
+	assert.equal(state.registrations.length, 2);
+	await stopBot(handle);
 });
 
 test("shutdown drains a real character save and rejects new interactions", async t => {
-  const { directory } = await temporarySave(t);
-  const { state } = mockDiscord(t);
-  let release!: () => void;
-  const saving = new Promise<void>(resolve => { release = resolve; });
-  let calls = 0;
-  const services = boundServices(directory);
-  const create = services.characters.createPlayerCharacter;
-  services.characters.createPlayerCharacter = async options => {
-    calls += 1;
-    await saving;
-    return create(options);
-  };
-  const handle = await startBot({ token: "unit-token" }, services);
-  const request = command("create", { name: "Darwin", race: "Land Squid", class: "Battle-Felon" });
-  Object.assign(request.interaction, { client: handle.client });
-  handle.client.emit(Events.InteractionCreate, request.interaction);
-  await nextTurn();
-  assert.equal(calls, 1);
-  assert.equal(handle.pending.size, 1);
-  const stopping = stopBot(handle);
-  const repeatedStop = stopBot(handle);
-  handle.client.emit(Events.InteractionCreate, request.interaction);
-  await nextTurn();
-  assert.equal(calls, 1);
-  assert.equal(state.destroyed.length, 0);
-  release();
-  await Promise.all([stopping, repeatedStop]);
-  assert.equal(state.destroyed.length, 1);
-  assert.equal(handle.pending.size, 0);
-  assert.equal((await loadCharacter(resolve(directory, "111", "222.json")))?.character.Traits.Name, "Darwin");
+	const { directory } = await temporarySave(t);
+	const { state } = mockDiscord(t);
+	let release!: () => void;
+	const saving = new Promise<void>(resolve => { release = resolve; });
+	let calls = 0;
+	const services = boundServices(directory);
+	const create = services.characters.createPlayerCharacter;
+	services.characters.createPlayerCharacter = async options => {
+		calls += 1;
+		await saving;
+		return create(options);
+	};
+	const handle = await startBot({ token: "unit-token" }, services);
+	const request = command("create", { name: "Darwin", race: "Land Squid", class: "Battle-Felon" });
+	Object.assign(request.interaction, { client: handle.client });
+	handle.client.emit(Events.InteractionCreate, request.interaction);
+	await nextTurn();
+	assert.equal(calls, 1);
+	assert.equal(handle.pending.size, 1);
+	const stopping = stopBot(handle);
+	const repeatedStop = stopBot(handle);
+	handle.client.emit(Events.InteractionCreate, request.interaction);
+	await nextTurn();
+	assert.equal(calls, 1);
+	assert.equal(state.destroyed.length, 0);
+	release();
+	await Promise.all([stopping, repeatedStop]);
+	assert.equal(state.destroyed.length, 1);
+	assert.equal(handle.pending.size, 0);
+	assert.equal((await loadCharacter(resolve(directory, "111", "222.json")))?.character.Traits.Name, "Darwin");
 });
 
 test("login and registration failures disconnect and do not log raw credentials", async t => {
-  const { directory } = await temporarySave(t);
-  const { state, errors } = mockDiscord(t);
-  const failure = new Error("private-unit-token");
-  state.loginFailure = failure;
-  await assert.rejects(startBot({ token: "private-unit-token" }, boundServices(directory)), error => error === failure);
-  assert.equal(state.destroyed.length, 1);
-  state.loginFailure = null;
-  state.register = async () => { throw failure; };
-  await assert.rejects(startBot({ token: "private-unit-token" }, boundServices(directory)), error => error === failure);
-  assert.equal(state.destroyed.length, 2);
-  assert.doesNotMatch(JSON.stringify(errors.mock.calls.map(call => call.arguments)), /private-unit-token/);
+	const { directory } = await temporarySave(t);
+	const { state, errors } = mockDiscord(t);
+	const failure = new Error("private-unit-token");
+	state.loginFailure = failure;
+	await assert.rejects(startBot({ token: "private-unit-token" }, boundServices(directory)), error => error === failure);
+	assert.equal(state.destroyed.length, 1);
+	state.loginFailure = null;
+	state.register = async () => { throw failure; };
+	await assert.rejects(startBot({ token: "private-unit-token" }, boundServices(directory)), error => error === failure);
+	assert.equal(state.destroyed.length, 2);
+	assert.doesNotMatch(JSON.stringify(errors.mock.calls.map(call => call.arguments)), /private-unit-token/);
 });
