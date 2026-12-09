@@ -10,6 +10,8 @@ export type GuildState = {
 	completedQuestCount: number;
 	activeQuest: GuildQuestState | null;
 	lastSimulatedAtMs: number;
+	upgrades: GuildUpgradeState[];
+	activeProject: GuildProjectState | null;
 };
 
 export type GuildQuestState = {
@@ -40,4 +42,12 @@ export type GuildContribution = {
 	userId: string;
 	elapsedMs: number;
 	contributionPoints: number;
+};
+
+export type GuildProjectState = {
+	upgradeId: string;
+	targetLevel: number;
+	progress: number;
+	target: number;
+	startedAtMs: number;
 };

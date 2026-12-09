@@ -3,9 +3,10 @@ import test from "node:test";
 import type { PrimeStat } from "../game/CharacterState";
 import {
 	createGuildState, contributionRate, guildContributionRate,
-	calculateContribution, purchaseGuildUpgrade,
+	calculateContribution, purchaseGuildUpgrade, startGuildUpgrade,
 } from "../game/GuildProgression";
 import { getQuestCost } from "../game/GuildQuestData";
+import { GameError } from "../game/Error";
 import { makeSave } from "./helpers";
 
 function characterWithHighestStat(highest: number) {
@@ -84,5 +85,78 @@ test("the unfinished upgrade placeholder fails without awarding a guild level", 
 	const guild = createGuildState("server", 0, "Test");
 	const before = structuredClone(guild);
 	assert.throws(() => purchaseGuildUpgrade(guild, "workshop"), /not implemented/);
+	assert.deepEqual(guild, before);
+});
+
+test("starting an upgrade creates a project without changing completed ranks or guild level", () => {
+	const guild = createGuildState("server", 1234, "Test");
+	guild.upgrades = [{ upgradeId: "workshop", level: 2 }];
+	const beforeLevel = guild.guildLevel;
+	const beforeUpgrade = structuredClone(guild.upgrades);
+
+	const project = startGuildUpgrade(guild, "workshop", 5678);
+
+	assert.deepEqual(project, {
+		upgradeId: "workshop",
+		targetLevel: 3,
+		progress: 0,
+		target: 100,
+		startedAtMs: 5678,
+	});
+	assert.equal(guild.activeProject, project);
+	assert.equal(guild.guildLevel, beforeLevel);
+	assert.deepEqual(guild.upgrades, beforeUpgrade);
+});
+
+test("upgrade starts reject invalid IDs, levels, times, and competing projects", () => {
+	const guild = createGuildState("server", 1234, "Test");
+	guild.upgrades = [{ upgradeId: "workshop", level: 2 }];
+
+	assert.throws(
+		() => startGuildUpgrade(guild, "missing", 1234),
+		(error: unknown) => error instanceof GameError
+			&& error.code === "UPGRADE_LOCKED"
+			&& /not available/.test(error.message),
+	);
+	for (const invalidTime of [-1, 0.5]) {
+		assert.throws(
+			() => startGuildUpgrade(guild, "workshop", invalidTime),
+			(error: unknown) => error instanceof GameError
+				&& error.code === "INVALID_OPTION"
+				&& /atMs/.test(error.message),
+		);
+	}
+
+	guild.upgrades = [{ upgradeId: "workshop", level: -1 }];
+	assert.throws(
+		() => startGuildUpgrade(guild, "workshop", 1234),
+		(error: unknown) => error instanceof GameError
+			&& error.code === "INVALID_OPTION"
+			&& /level/.test(error.message),
+	);
+	assert.equal(guild.activeProject, null);
+
+	guild.upgrades = [{ upgradeId: "workshop", level: 2 }, { upgradeId: "tavern", level: 1 }];
+	startGuildUpgrade(guild, "workshop", 1234);
+	const before = structuredClone(guild);
+	assert.throws(
+		() => startGuildUpgrade(guild, "tavern", 5678),
+		(error: unknown) => error instanceof GameError
+			&& error.code === "UPGRADE_LOCKED"
+			&& /already has an active/.test(error.message),
+	);
+	assert.deepEqual(guild, before);
+});
+
+test("starting the duplicate active upgrade preserves its existing state", () => {
+	const guild = createGuildState("server", 1234, "Test");
+	guild.upgrades = [{ upgradeId: "workshop", level: 2 }];
+	const project = startGuildUpgrade(guild, "workshop", 5678);
+	project.progress = 25;
+
+	const before = structuredClone(guild);
+	const duplicate = startGuildUpgrade(guild, "workshop", 9999);
+
+	assert.equal(duplicate, project);
 	assert.deepEqual(guild, before);
 });
