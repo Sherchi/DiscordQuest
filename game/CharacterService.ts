@@ -5,6 +5,7 @@ import { createCharacter } from "./CreateCharacter";
 import { listClasses,listRaces } from "./GameData";
 import { advanceCharacter } from "./Progression";
 import { loadCharacter, saveCharacter } from "./SaveLoad";
+import {GameError} from "./Error";
 
 export interface PlayerKey {
   guildId: string;
@@ -35,20 +36,20 @@ export async function createPlayerCharacter(
   const filePath = characterPath(options, savesDirectory);
   const name = options.name.trim();
 
-  if (!name) throw new Error("Character name cannot be empty.");
+  if (!name) throw new GameError("INVALID_OPTION", "Character name cannot be empty.");
 
   // GameData entries include metadata, e.g. "Land Squid|STR,HP Max".
   if (!listRaces().includes(options.race)) {
-    throw new Error(`Unknown race: ${options.race}`);
+    throw new GameError("INVALID_OPTION", `Unknown race: ${options.race}`);
   }
 
   if (!listClasses().includes(options.class)) {
-    throw new Error(`Unknown class: ${options.class}`);
+    throw new GameError("INVALID_OPTION", `Unknown class: ${options.class}`);
   }
 
   return withCharacterLock(filePath, async () => {
     if (await loadCharacter(filePath)) {
-      throw new Error("You already have a character in this server.");
+      throw new GameError("CHARACTER_EXISTS", "You already have a character in this server.");
     }
 
     const character = createCharacter({
@@ -105,7 +106,7 @@ function characterPath(player: PlayerKey, savesDirectory: string): string {
     ["userId", player.userId],
   ] as const) {
     if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) {
-      throw new Error(`${label} must contain only letters, numbers, _ or -.`);
+      throw new GameError("INVALID_OPTION", `${label} must contain only letters, numbers, _ or -.`);
     }
   }
 
