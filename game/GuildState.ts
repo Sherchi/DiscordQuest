@@ -1,39 +1,43 @@
-import {CharacterTraits} from "./CharacterState";
+import type { CharacterTraits } from "./CharacterState";
 
-export type GuildState  = {
-	schemaVersion: 1,
-	guildId: string,
-	guildName: string,
-	guildLevel: number,
-	guildMemberCount: number,
+export type GuildState = {
+	schemaVersion: 1;
+	guildId: string;
+	guildName: string;
+	guildLevel: number;
+	guildMemberCount: number;
+	/** Completed opening quests; the next quest number is this value + 1. */
+	completedQuestCount: number;
 	activeQuest: GuildQuestState | null;
-	lastSimulatedAtMs: number,
-}
+	lastSimulatedAtMs: number;
+};
 
 export type GuildQuestState = {
-	instanceId: string,
-	definitionId: string,
-	progress: number,
+	instanceId: string;
+	definitionId: string;
+	/** Snapshot the display name and target when the quest starts. */
+	name: string;
+	progress: number;
 	target: number;
-	startedAtMs: number,
-}
+	startedAtMs: number;
+};
 
 export type GuildUpgradeState = {
-	upgradeId: string,
-	level: number,
-}
+	upgradeId: string;
+	level: number;
+};
 
 export type GuildMemberSummary = {
-	userId: string,
-	userName: CharacterTraits["Name"],
-	userLevel: CharacterTraits["Level"],
-	userRace: CharacterTraits["Race"],
-	userClass: CharacterTraits["Class"],
-	contribution: number,
-}
+	userId: string;
+	userName: CharacterTraits["Name"];
+	userLevel: CharacterTraits["Level"];
+	userRace: CharacterTraits["Race"];
+	userClass: CharacterTraits["Class"];
+	contribution: number;
+};
 
 export type GuildContribution = {
-	userId: string,
-	elapsedMs: number,
-	contributionPoints: number,
-}
+	userId: string;
+	elapsedMs: number;
+	contributionPoints: number;
+};

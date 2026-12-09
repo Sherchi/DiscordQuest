@@ -1,82 +1,125 @@
-import {GuildState,
-	GuildQuestState, 
-	GuildUpgradeState, 
-	GuildContribution, 
-} from "./GuildState";
-import {CharacterState} from "./CharacterState";
-import {PrimeStat} from "./CharacterState";
+import type { GuildContribution, GuildQuestState, GuildState } from "./GuildState";
+import type { CharacterState, PrimeStat } from "./CharacterState";
+import { getGuildQuestDefinition } from "./GuildQuestData";
 
-const GUILD_LEVEL_COST = 1.2
+const PRIME_STATS: readonly PrimeStat[] = ["STR", "CON", "DEX", "INT", "WIS", "CHA"];
+const MS_PER_HOUR = 3_600_000;
 
-export function getUpgradeCost(guild: GuildState, upgradeId: string): number {
-	// Placeholder logic for calculating the cost of a guild upgrade.
-	// In a real implementation, you would look up the upgrade cost based on the upgradeId and currentLevel.
-	return Math.round((20 + Math.pow(GUILD_LEVEL_COST, Math.max(1, guild.guildLevel/2))) * 60);
-}
+// 1. Export: createGuildState
+export function createGuildState(
+	guildId: string,
+	atMs: number,
+	serverName: string,
+): GuildState {
+	if (!Number.isSafeInteger(atMs) || atMs < 0) {
+		throw new RangeError("atMs must be a non-negative safe integer.");
+	}
 
-
-export function createGuildState(guildId: string, atMs: number, seed: number, serverName: string): GuildState {
-	return {
+	const guild: GuildState = {
 		schemaVersion: 1,
 		guildId,
 		guildName: `Guild of ${serverName}`,
 		guildLevel: 1,
 		guildMemberCount: 0,
+		completedQuestCount: 0,
 		activeQuest: null,
 		lastSimulatedAtMs: atMs,
 	};
+
+	guild.activeQuest = selectNextQuest(guild, atMs);
+	return guild;
 }
 
-
+// 2. Export: contributionRate
+/** Current contribution points per hour from one character. */
 export function contributionRate(character: CharacterState, guild: GuildState): number {
+	if (!Number.isSafeInteger(guild.guildLevel) || guild.guildLevel < 1) {
+		throw new RangeError("guildLevel must be a positive safe integer.");
+	}
 
-	const statNames: PrimeStat[] = ["STR", "CON", "DEX", "INT", "WIS", "CHA"];
-	const highestValue = statNames.reduce((highest, stat) =>
-		character.Stats[stat] > character.Stats[highest] ? stat : highest
+	for (const stat of PRIME_STATS) {
+		if (!Number.isFinite(character.Stats[stat]) || character.Stats[stat] < 0) {
+			throw new RangeError(`${stat} must be non-negative and finite.`);
+		}
+	}
+
+	const highestStat = Math.max(...PRIME_STATS.map((stat) => character.Stats[stat]));
+	const baseRate = 10;
+	const statMultiplier = highestStat / 10;
+	const guildMultiplier = guild.guildLevel / 5;
+	const rate = baseRate * statMultiplier * guildMultiplier;
+
+	if (!Number.isFinite(rate)) {
+		throw new RangeError("Contribution rate must be finite.");
+	}
+
+	return rate;
+}
+
+// 3. Export: guildContributionRate (new)
+/** Sum the current hourly rates of this guild's registered character states. */
+export function guildContributionRate(
+	characters: readonly CharacterState[],
+	guild: GuildState,
+): number {
+	const rate = characters.reduce(
+		(total, character) => total + contributionRate(character, guild),
+		0,
 	);
-	const highestStat = character.Stats[highestValue];
 
-	// Contribution rate is based on character level and guild level.
-	// This is a placeholder formula; adjust as needed for game balance.
-	const baseRate = 10; // Base contribution points per hour
-	const statMultiplier = highestStat / 10; // Higher stated characters contribute more
-	const guildMultiplier = guild.guildLevel / 5; // Higher level guilds have better contribution rates
-	return baseRate * statMultiplier * guildMultiplier;
+	if (!Number.isFinite(rate)) {
+		throw new RangeError("Total guild contribution rate must be finite.");
+	}
+
+	return rate;
 }
 
+// 4. Export: calculateContribution
+/** Earned work for one fixed-rate interval. Fractional points are retained. */
+export function calculateContribution(
+	userId: string,
+	rate: number,
+	elapsedMs: number,
+): GuildContribution {
+	if (!Number.isFinite(rate) || rate < 0) {
+		throw new RangeError("rate must be non-negative and finite.");
+	}
+	if (!Number.isSafeInteger(elapsedMs) || elapsedMs < 0) {
+		throw new RangeError("elapsedMs must be a non-negative safe integer.");
+	}
 
-//FINISH THIS AFTER IMPLMENTING GUILD QUESTS
-export function calculateContribution(userId: string, rate: number, elapsedMs: number): GuildContribution {
-	const elapsedHours = elapsedMs / (1000 * 60 * 60);
-	const contributionPoints = rate * elapsedHours;
+	const contributionPoints = rate * (elapsedMs / MS_PER_HOUR);
+	if (!Number.isFinite(contributionPoints)) {
+		throw new RangeError("Contribution points must be finite.");
+	}
+
+	return { userId, elapsedMs, contributionPoints };
+}
+
+// 5. Existing placeholder: replaced by start/complete project operations in step 5.
+/** @deprecated Upgrade projects are not implemented yet. Never grants a level. */
+export function purchaseGuildUpgrade(guild: GuildState, upgradeId: string): never {
+	throw new Error(
+		`Upgrade project ${upgradeId} for guild ${guild.guildId} is not implemented yet.`,
+	);
+}
+
+// 6. Private helper: selectNextQuest
+function selectNextQuest(guild: GuildState, atMs: number): GuildQuestState | null {
+	if (!Number.isSafeInteger(guild.completedQuestCount) || guild.completedQuestCount < 0) {
+		throw new RangeError("completedQuestCount must be a non-negative safe integer.");
+	}
+
+	const questNumber = guild.completedQuestCount + 1;
+	const definition = getGuildQuestDefinition(`guild-quest-${questNumber}`, guild.guildLevel);
+	if (!definition) return null; // Post-catalog generation is a later task.
 
 	return {
-		userId,
-		elapsedMs,
-		contributionPoints,
-	};
-}
-
-
-
-export function purchaseGuildUpgrade(guild: GuildState, upgradeId: string): void {
-	// Placeholder logic for purchasing a guild upgrade.
-	// In a real implementation, you would check if the guild has enough resources,
-	// apply the upgrade effects, and return the new guild level or status.
-	guild.guildLevel += 1; // Example: increment guild level
-	throw new Error("Guild upgrades are not implemented yet.");
-}
-
-function selectNextQuest(guild: GuildState): GuildQuestState | null {
-	// Placeholder logic for selecting the next guild quest.
-	// In a real implementation, you would select a quest based on guild level, member count, etc.
-	return {
-		instanceId: "quest123",
-		definitionId: "def456",
+		instanceId: `${guild.guildId}:quest:${questNumber}`,
+		definitionId: definition.id,
+		name: definition.name,
 		progress: 0,
-		target: 100,
-		startedAtMs: Date.now(),
+		target: definition.contribution,
+		startedAtMs: atMs,
 	};
 }
-
-

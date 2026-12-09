@@ -26,6 +26,16 @@ export interface GuildQuestNameParts {
 	readonly ArtifactAction: readonly string[];
 }
 
+/** A fixed quest resolved for a particular guild level at the time of lookup. */
+export interface GuildQuestDefinition {
+	readonly id: string;
+	readonly name: string;
+	/** Required contribution POINTS, not points/hour or a duration. */
+	readonly contribution: number;
+}
+
+const QUEST_COST_GROWTH = 1.2;
+
 export interface GuildQuestData {
 	/** Exactly 100 opening quests, ordered by increasing narrative scale. */
 	readonly Quests: readonly string[];
@@ -50,7 +60,8 @@ export interface GuildQuestData {
  *   Recover the Primordial Bucket of Infinite Consequences
  *
  * Names and their ordering suggest scale; they do not set numeric difficulty.
- * Progress targets, rewards, and scaling belong in the progression code.
+ * getGuildQuestDefinition(id, guildLevel) resolves required work using getQuestCost.
+ * A running quest snapshots that value as target when it starts.
  * Generated names can recur unless that code chooses to track previous names.
  * These tables are readonly in TypeScript; they are not frozen at runtime.
  */
@@ -178,10 +189,10 @@ export const GK: GuildQuestData = {
 	],
 
 	/**
-   * Choose a template, then a fragment for each token it contains.
-   * Actions have separate pools so their targets remain grammatically compatible.
-   * For example, PlaceAction pairs with Place, not with Enemy or Artifact.
-   */
+	 * Choose a template, then a fragment for each token it contains.
+	 * Actions have separate pools so their targets remain grammatically compatible.
+	 * For example, PlaceAction pairs with Place, not with Enemy or Artifact.
+	 */
 	Templates: [
 		"The {Adjective} {Event} of {Theme}",
 		"{Event} of {Theme}",
@@ -206,10 +217,10 @@ export const GK: GuildQuestData = {
 	],
 
 	/**
-   * All entries are display text. Table order does not encode difficulty.
-   * No fragments require a server name, member name, or another player guild.
-   * The generator may mix serious fantasy with deliberately absurd combinations.
-   */
+	 * All entries are display text. Table order does not encode difficulty.
+	 * No fragments require a server name, member name, or another player guild.
+	 * The generator may mix serious fantasy with deliberately absurd combinations.
+	 */
 	NameParts: {
 		Adjective: [
 			"Grand",
@@ -658,3 +669,44 @@ export const GK: GuildQuestData = {
 		],
 	},
 };
+
+
+// Keep IDs stable by retaining the existing opening order.
+const QUEST_DEFINITIONS = GK.Quests.map((name, index) => ({
+	id: `guild-quest-${index + 1}`,
+	name,
+}));
+
+// 1. Export: getGuildQuestDefinition
+/** Resolve the preview/start cost without mutating shared GK data. */
+export function getGuildQuestDefinition(
+	id: string,
+	guildLevel: number,
+): GuildQuestDefinition | undefined {
+	const definition = QUEST_DEFINITIONS.find((quest) => quest.id === id);
+	if (!definition) return undefined;
+
+	return {
+		...definition,
+		contribution: getQuestCost(guildLevel),
+	};
+}
+
+// 2. Planned: generateGuildQuestName is still future work.
+
+// 3. Export: getQuestCost (renamed/moved from getUpgradeCost)
+/** Required contribution points for a quest STARTED at this guild level. */
+export function getQuestCost(guildLevel: number): number {
+	if (!Number.isSafeInteger(guildLevel) || guildLevel < 1) {
+		throw new RangeError("guildLevel must be a positive safe integer.");
+	}
+
+	const cost = Math.round(
+		(20 + Math.pow(QUEST_COST_GROWTH, Math.max(1, guildLevel / 2))) * 60,
+	);
+	if (!Number.isFinite(cost) || cost <= 0) {
+		throw new RangeError("Quest cost must be positive and finite.");
+	}
+
+	return cost;
+}
