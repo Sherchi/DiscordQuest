@@ -1,16 +1,23 @@
 import { escapeMarkdown, MessageFlags, type APIEmbed, type InteractionReplyOptions } from "discord.js";
 import type { CharacterState, ProgressState } from "../game/CharacterState";
+import type { GuildSnapshot } from "../game/GuildState";
+import { GameError } from "../game/Error";
+import { getGuildUpgradeDefinition } from "../game/GuildUpgradeData";
 
 export type EmbedPayload = APIEmbed;
 export type ReplyPayload = InteractionReplyOptions;
 
-// 1. Export: buildCharacterEmbed
-// Formatting reads a snapshot; it never advances or changes the character.
+// Existing API now returns one page. Full page lists are built separately.
 export function buildCharacterEmbed(character: CharacterState): EmbedPayload {
+	return buildCharacterPages(character)[0]!;
+}
+
+export function buildCharacterPages(character: CharacterState): EmbedPayload[] {
 	const stats = character.Stats;
 	const gold = character.Inventory.find(([name]) => name === "Gold")?.[1] ?? 0;
-	return fitEmbed({
-		color: 0x7e57c2,
+	const base = { color: 0x7e57c2, timestamp: new Date(character.stamp).toISOString() };
+	const pages: EmbedPayload[] = [fitEmbed({
+		...base,
 		title: `${character.Traits.Name} — Level ${character.Traits.Level}`,
 		description: `${character.Traits.Race} • ${character.Traits.Class}`,
 		fields: [
@@ -18,82 +25,120 @@ export function buildCharacterEmbed(character: CharacterState): EmbedPayload {
 			{ name: "Stats", value: `STR ${stats.STR}  CON ${stats.CON}  DEX ${stats.DEX}\nINT ${stats.INT}  WIS ${stats.WIS}  CHA ${stats.CHA}\nHP Max ${stats["HP Max"]}  MP Max ${stats["MP Max"]}` },
 			{ name: "Experience", value: formatProgress(character.ExpBar, "XP"), inline: true },
 			{ name: "Gold", value: String(gold), inline: true },
-			{ name: "Equipment", value: formatEquipment(character) },
-			{ name: "Spell book", value: formatSpells(character) },
-			{ name: "Inventory", value: formatInventory(character) },
-			{ name: "Personal quest", value: formatQuestHistory(character) },
-			{ name: "Plot", value: `${character.bestplot}\n${formatProgress(character.PlotBar, "seconds")}` },
 		],
-		footer: { text: "Progress accrues automatically. Use /character for a fresh snapshot." },
-		timestamp: new Date(character.stamp).toISOString(),
-	});
+	})];
+	const sections: [string, string[]][] = [
+		["Equipment", Object.entries(character.Equips).filter(([, value]) => value).map(([slot, value]) => `${slot}: ${value}`)],
+		["Spell book", character.Spells.map(([name, rank]) => `${name} ${rank}`)],
+		["Inventory", [`Load: ${formatProgress(character.EncumBar, "cubits")}`, ...character.Inventory.filter(([name]) => name !== "Gold").map(([name, count]) => `${count} × ${name}`)]],
+		["Story", [`${character.bestplot}\n${formatProgress(character.PlotBar, "seconds")}`, `Personal quest: ${formatProgress(character.QuestBar, "seconds")}`, ...character.Quests.map((quest, i) => `${i === character.Quests.length - 1 ? "Current" : "Completed"}: ${quest}`)]],
+	];
+	for (const [section, rows] of sections) {
+		pages.push(...rowPages(`${section} — ${character.Traits.Name}`, rows, base));
+	}
+	return pages;
 }
 
-// 2. Deferred in the UML: buildGuildEmbed.
+export function buildGuildEmbed(snapshot: GuildSnapshot): EmbedPayload {
+	return buildGuildPages(snapshot)[0]!;
+}
 
-// 3. Export: buildErrorReply
+export function buildGuildPages(snapshot: GuildSnapshot): EmbedPayload[] {
+	const { guild, members, contributionPerHour } = snapshot;
+	const quest = guild.activeQuest;
+	const project = guild.activeProject;
+	const base = { color: 0x3b927f, timestamp: new Date(guild.lastSimulatedAtMs).toISOString() };
+	const pages = [fitEmbed({
+		...base, title: guild.guildName, description: `Guild level ${guild.guildLevel} • ${members.length} registered characters`,
+		fields: [
+			{ name: "Contribution rate", value: `${points(contributionPerHour)} points/hour` },
+			{ name: "Shared quest", value: quest ? `${quest.name}\n${formatWork(quest.progress, quest.target)}` : "No active quest" },
+			{ name: "Quest estimate", value: quest && contributionPerHour > 0 ? `${points((quest.target - quest.progress) / contributionPerHour)} hours at the current rate` : "Waiting for contributing characters" },
+			{ name: "Completed quests", value: String(guild.completedQuestCount) },
+			{ name: "Upgrade project", value: project ? `${getGuildUpgradeDefinition(project.upgradeId)?.name ?? project.upgradeId} → rank ${project.targetLevel}\n${formatWork(project.progress, project.target)}` : "No active project. Use /upgrade to start one." },
+		],
+	})];
+	pages.push(...rowPages(`${guild.guildName} — Projects`, [
+		project ? `${getGuildUpgradeDefinition(project.upgradeId)?.name ?? project.upgradeId}: researching rank ${project.targetLevel}\n${formatWork(project.progress, project.target)}` : "No active upgrade project.",
+		`Saved project surplus: ${points(guild.upgradeCarry)} points`,
+		...guild.upgrades.map((upgrade) => `${getGuildUpgradeDefinition(upgrade.upgradeId)?.name ?? upgrade.upgradeId}: rank ${upgrade.level}`),
+		"Workshop and tavern currently award ranks; their balance/effects remain provisional.",
+	], base));
+	pages.push(...rowPages(`${guild.guildName} — Members`, [...members].sort((a, b) => b.contribution - a.contribution).map((member) => `${member.userName} • Lv ${member.userLevel} ${member.userRace} ${member.userClass}\n${points(member.contribution)} lifetime guild contribution`), base));
+	return pages;
+}
+
 export function buildErrorReply(error: unknown): ReplyPayload {
-	let content = "I couldn't complete that request. Use /character to check your character, then try again.";
-	if (error instanceof Error) {
-		if (error.message === "You already have a character in this server.") {
-			content = "You already have a character here. Use /character to view it.";
-		} else if ([
-			"Use these commands inside a server.",
-			"This build supports /create and /character.",
-			"Enter a name of 1–80 characters and choose a valid race and class.",
-		].includes(error.message)) {
-			content = error.message;
-		}
+	let content = "I couldn't complete that request. Please try again shortly.";
+	if (error instanceof GameError) {
+		const messages: Record<string, string> = {
+			CHARACTER_EXISTS: "You already have a character here. Use /character to view it.",
+			INVALID_OPTION: "Check the command options and try again inside a server.",
+			FORBIDDEN: "Create a character in this server before starting a guild project.",
+			UPGRADE_LOCKED: "Choose an available upgrade. A different project may already be active.",
+			INSUFFICIENT_CONTRIBUTION: "That project is still in progress.",
+			UPDATING: "The guild is catching up. Use the command or Refresh again shortly.",
+			CORRUPT_SAVE: "The saved game could not be read. Its data has been left untouched.",
+		};
+		content = messages[error.code] ?? content;
+	} else if (error instanceof Error && [
+		"Use these commands inside a server.",
+		"Enter a name of 1–80 characters and choose a valid race and class.",
+		"You already have a character in this server.",
+	].includes(error.message)) {
+		content = error.message === "You already have a character in this server." ? "You already have a character here. Use /character to view it." : error.message;
 	}
 	return { content, flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } };
 }
 
-// 4. Private helper: formatProgress
 function formatProgress(bar: ProgressState, unit: string): string {
 	if (unit === "cubits") return `${bar.position}/${bar.max} cubits`;
-	const fraction = bar.max > 0 ? Math.max(0, Math.min(1, bar.position / bar.max)) : 0;
+	const meter = progressMeter(bar.position, bar.max);
+	if (unit === "ms") return `${meter}\n${(Math.max(0, bar.max - bar.position) / 1000).toFixed(1)}s remaining`;
+	return `${meter}\n${points(bar.position)}/${points(bar.max)} ${unit}`;
+}
+
+function formatWork(progress: number, target: number): string {
+	return `${progressMeter(progress, target)}\n${points(progress)}/${points(target)} contribution points`;
+}
+
+function progressMeter(progress: number, target: number): string {
+	const fraction = target > 0 ? Math.max(0, Math.min(1, progress / target)) : 0;
 	const filled = Math.floor(fraction * 10);
-	const meter = `${"▰".repeat(filled)}${"▱".repeat(10 - filled)} ${Math.floor(fraction * 100)}%`;
-	if (unit === "ms") {
-		const seconds = Math.max(0, bar.max - bar.position) / 1000;
-		return `${meter}\n${seconds.toFixed(1)}s remaining`;
+	return `${"▰".repeat(filled)}${"▱".repeat(10 - filled)} ${Math.floor(fraction * 100)}%`;
+}
+
+function points(value: number): string {
+	return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+function rowPages(title: string, rows: readonly string[], base: Pick<APIEmbed, "color" | "timestamp">): APIEmbed[] {
+	// Small raw chunks also leave room for Markdown escaping and Discord field limits.
+	const chunks: string[] = [];
+	let current = "";
+	for (const row of rows.length ? rows : ["None yet"]) {
+		const parts: string[] = [];
+		let part = "";
+		for (const char of row) {
+			if (part.length + char.length > 400) { parts.push(part); part = ""; }
+			part += char;
+		}
+		if (part) parts.push(part);
+		for (const piece of parts.length ? parts : [""]) {
+			if (current && current.length + piece.length + 1 > 400) { chunks.push(current); current = ""; }
+			current += `${piece}\n`;
+		}
 	}
-	return `${bar.position}/${bar.max} ${unit}\n${meter}`;
+	if (current) chunks.push(current);
+	const pages: APIEmbed[] = [];
+	for (let i = 0; i < chunks.length; i += 5) {
+		pages.push(fitEmbed({ ...base, title, fields: chunks.slice(i, i + 5).map((value, index) => ({ name: `Details ${i + index + 1}`, value })) }));
+	}
+	return pages;
 }
 
-// 5. Private helper: formatEquipment
-function formatEquipment(character: CharacterState): string {
-	return Object.entries(character.Equips)
-		.filter(([, item]) => item)
-		.map(([slot, item]) => `${slot}: ${item}`)
-		.join("\n") || "None yet";
-}
-
-// 6. Private helper: formatInventory
-function formatInventory(character: CharacterState): string {
-	const inventory = character.Inventory.filter(([name]) => name !== "Gold");
-	const rows = inventory.slice(0, 20).map(([name, quantity]) => `${quantity} × ${name}`);
-	if (inventory.length > 20) rows.push(`… ${inventory.length - 20} more items`);
-	return `Load: ${formatProgress(character.EncumBar, "cubits")}\n${rows.join("\n") || "Empty"}`;
-}
-
-// 7. Private helper: formatSpells
-function formatSpells(character: CharacterState): string {
-	const rows = character.Spells.slice(0, 20).map(([name, rank]) => `${name} ${rank}`);
-	if (character.Spells.length > 20) rows.push(`… ${character.Spells.length - 20} more spells`);
-	return rows.join("\n") || "None yet";
-}
-
-// 8. Private helper: formatQuestHistory
-function formatQuestHistory(character: CharacterState): string {
-	const quests = character.Quests.slice(-4);
-	const rows = quests.map((quest, index) => `${index === quests.length - 1 ? "Current:" : "Completed:"} ${quest}`);
-	return `${rows.join("\n") || "No quest yet"}\n${formatProgress(character.QuestBar, "seconds")}`;
-}
-
-// 9. Private helper: fitEmbed
 function fitEmbed(payload: EmbedPayload): EmbedPayload {
-	let budget = 6000;
+	let budget = 5700; // Pagination appends a small footer.
 	const fitText = (value: string, limit: number): string => {
 		const text = escapeMarkdown(value);
 		const length = Math.max(0, Math.min(limit, budget));
@@ -101,21 +146,9 @@ function fitEmbed(payload: EmbedPayload): EmbedPayload {
 		budget -= result.length;
 		return result;
 	};
-
-	const result: EmbedPayload = {
-		color: payload.color ?? 0x7e57c2,
-		title: fitText(payload.title ?? "Character", 256),
-		description: fitText(payload.description ?? "", 200),
-	};
+	const result: APIEmbed = { color: payload.color ?? 0x7e57c2, title: fitText(payload.title ?? "Info", 256), description: fitText(payload.description ?? "", 200) };
 	if (payload.timestamp) result.timestamp = payload.timestamp;
-	if (payload.footer) result.footer = { text: fitText(payload.footer.text, 2048) };
-	const fields: NonNullable<APIEmbed["fields"]> = [];
-	for (const field of (payload.fields ?? []).slice(0, 25)) {
-		if (budget < 2) break;
-		const name = fitText(field.name || "Info", Math.min(256, budget - 1));
-		const value = fitText(field.value || "—", 1024);
-		fields.push({ ...field, name, value });
-	}
-	result.fields = fields;
+	if (payload.footer) result.footer = { text: fitText(payload.footer.text, 1800) };
+	result.fields = (payload.fields ?? []).slice(0, 25).map((field) => ({ ...field, name: fitText(field.name || "Info", 256), value: fitText(field.value || "—", 1024) }));
 	return result;
 }

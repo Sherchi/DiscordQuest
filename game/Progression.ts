@@ -27,7 +27,7 @@ import { createRandom } from "./Random";
 import { fromRoman, toRoman, roughTime} from "./utils";
 
 // Preserve the curve currently in DiscordQuest. Upstream pq-web uses 1.15.
-const LEVEL_GROWTH = 1.1;
+const LEVEL_GROWTH = 1.15;
 
 export function levelUpTime(level: number): number {
 	return Math.round((20 + Math.pow(LEVEL_GROWTH, level)) * 60);
@@ -107,6 +107,19 @@ export function advanceCharacter(
 	}
 }
 
+/** Query/settlement APIs used by the shared guild coordinator. */
+export function getNextCharacterBoundaryMs(state: CharacterState): number {
+	const remaining = state.TaskBar.max - state.TaskBar.position;
+	if (!Number.isFinite(remaining) || remaining < 0) throw new RangeError("Invalid activity boundary.");
+	return Math.ceil(remaining);
+}
+
+export function settleCharacterBoundary(state: CharacterState): void {
+	const engine = new ProgressionEngine(state, 0);
+	try { engine.settleImmediateTransitions(); engine.refreshSummaries(); }
+	finally { state.seed = engine.random.getState(); }
+}
+
 type BarName = "TaskBar" | "ExpBar" | "QuestBar" | "PlotBar" | "EncumBar";
 type StatName = (typeof K.Stats)[number];
 
@@ -121,6 +134,14 @@ class ProgressionEngine {
 		this.random = createRandom("restored-character", state.seed);
 		for (const name of ["TaskBar", "ExpBar", "QuestBar", "PlotBar", "EncumBar"] as const) {
 			this.reposition(name, state[name].position);
+		}
+	}
+
+	settleImmediateTransitions(): void {
+		let steps = 0;
+		while (this.done(this.state.TaskBar)) {
+			if (++steps > 1000) throw new RangeError("Non-progressing immediate activity.");
+			this.completeCurrentActivity();
 		}
 	}
 

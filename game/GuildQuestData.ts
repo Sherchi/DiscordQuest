@@ -692,7 +692,15 @@ export function getGuildQuestDefinition(
 	};
 }
 
-// 2. Planned: generateGuildQuestName is still future work.
+// 2. Export: generateGuildQuestName
+export function generateGuildQuestName(random: { nextInt(max: number): number }): string {
+	const template = GK.Templates[random.nextInt(GK.Templates.length)]!;
+	return template.replace(/\{(\w+)\}/g, (_token, key: string) => {
+		if (!Object.hasOwn(GK.NameParts, key)) throw new Error("Unknown quest-name token.");
+		const parts = GK.NameParts[key as keyof GuildQuestNameParts];
+		return parts[random.nextInt(parts.length)]!;
+	});
+}
 
 // 3. Export: getQuestCost (renamed/moved from getUpgradeCost)
 /** Required contribution points for a quest STARTED at this guild level. */

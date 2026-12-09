@@ -11,20 +11,28 @@ import {
 	type ChatInputCommandInteraction,
 	type APIEmbed,
 	type ClientApplication,
+	type Guild,
+	type ButtonInteraction,
 } from "discord.js";
-import { buildCommandDefinitions, handleAutocomplete, handleCommand, registerCommands, type CommandDefinition } from "../bot/Commands";
+import { buildCommandDefinitions, handleAutocomplete, handleCommand, registerCommands, type CommandDefinition, handleButton } from "../bot/Commands";
 import { startBot, stopBot, type BotServices } from "../bot/Bot";
 import { loadConfig } from "../config";
 import { createPlayerCharacter, getPlayerCharacter } from "../game/CharacterService";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { buildCharacterEmbed } from "../bot/Views";
+import { buildCharacterEmbed, buildCharacterPages } from "../bot/Views";
 import { loadCharacter } from "../game/SaveLoad";
+import { createGameRepository } from "../storage/GameRepository";
+import { createProgressionService } from "../game/ProgressionService";
+import { createCharacterService } from "../game/CharacterService";
+import { createGuildService } from "../game/GuildService";
+import { createGuildState } from "../game/GuildProgression";
 import { makeSave, temporarySave } from "./helpers";
 
 interface Reply {
 	content?: string;
 	embeds?: APIEmbed[];
 	flags?: number;
+	components?: { toJSON(): { components: { custom_id?: string }[] } }[];
 	allowedMentions?: { parse: string[] };
 }
 
@@ -47,7 +55,7 @@ function command(name: string, values: Record<string, string> = {}, guildId: str
 		},
 		async deferReply() { mock.deferred = true; },
 		async reply(payload: Reply) { mock.replied = true; messages.push(payload); },
-		async editReply(payload: Reply) { mock.replied = true; messages.push(payload); },
+		async editReply(payload: Reply) { mock.replied = true; messages.push(payload); return { id: "test-message" }; },
 	};
 	return { interaction: mock as unknown as ChatInputCommandInteraction, messages, mock };
 }
@@ -61,9 +69,9 @@ function boundServices(directory: string): BotServices {
 	};
 }
 
-test("command definitions expose only create and character with race/class autocomplete", () => {
+test("command definitions expose create, character, guild, and upgrade with race/class autocomplete", () => {
 	const definitions = buildCommandDefinitions();
-	assert.deepEqual(definitions.map(command => command.name), ["create", "character"]);
+	assert.deepEqual(definitions.map(command => command.name), ["create", "character", "guild", "upgrade"]);
 	const options = definitions[0]?.options;
 	assert.ok(options);
 	assert.deepEqual(options.map(option => option.name), ["name", "race", "class"]);
@@ -84,7 +92,7 @@ test("registration upserts the application commands using the ready SDK client",
 	const definitions = buildCommandDefinitions();
 	await registerCommands(client, definitions);
 	assert.deepEqual(calls, definitions);
-	assert.deepEqual(calls.map(definition => definition.name), ["create", "character"]);
+	assert.deepEqual(calls.map(definition => definition.name), ["create", "character", "guild", "upgrade"]);
 });
 
 test("create derives ownership from Discord and defers before doing service work", async () => {
@@ -192,7 +200,7 @@ test("character sheets fit Discord limits, preserve state, and distinguish capac
 	const strings = [embed.title ?? "", embed.description ?? "", embed.footer?.text ?? "", ...(embed.fields?.flatMap(field => [field.name, field.value]) ?? [])];
 	assert.ok(strings.reduce((sum, value) => sum + value.length, 0) <= 6000);
 	assert.match(embed.fields?.find(field => field.name === "Activity")?.value ?? "", /0\.4s remaining/);
-	assert.ok(buildCharacterEmbed(makeSave().character).fields?.find(field => field.name === "Inventory")?.value.includes("cubits"));
+	assert.ok(buildCharacterPages(makeSave().character).some(page => page.fields?.some(field => field.value.includes("cubits"))));
 });
 
 test("bootstrap help and missing configuration exit before any Discord connection", () => {
@@ -224,8 +232,9 @@ function mockDiscord(t: TestContext) {
 		clients: [] as Client[],
 		destroyed: [] as Client[],
 		registrations: [] as CommandDefinition[],
+		initialGuilds: [] as { id: string; name: string }[],
 		loginFailure: null as Error | null,
-		register: async (_definition: CommandDefinition): Promise<void> => {},
+		register: async (definition: CommandDefinition): Promise<void> => { assert.ok(definition.name); },
 	};
 	t.mock.method(console, "log", () => undefined);
 	const errors = t.mock.method(console, "error", () => undefined);
@@ -242,6 +251,7 @@ function mockDiscord(t: TestContext) {
 				},
 			},
 		} as unknown as ClientApplication;
+		for (const guild of state.initialGuilds) this.guilds.cache.set(guild.id, guild as Guild);
 		queueMicrotask(() => { this.emit(Events.ClientReady, this as Client<true>); });
 		return token ?? "unit-token";
 	});
@@ -265,10 +275,10 @@ test("startBot waits for registration and only registers once per client", async
 	assert.equal(state.registrations.length, 1);
 	release();
 	const handle = await started;
-	assert.equal(state.registrations.length, 2);
+	assert.equal(state.registrations.length, 4);
 	handle.client.emit(Events.ClientReady, handle.client as Client<true>);
 	await nextTurn();
-	assert.equal(state.registrations.length, 2);
+	assert.equal(state.registrations.length, 4);
 	await stopBot(handle);
 });
 
@@ -317,4 +327,76 @@ test("login and registration failures disconnect and do not log raw credentials"
 	await assert.rejects(startBot({ token: "private-unit-token" }, boundServices(directory)), error => error === failure);
 	assert.equal(state.destroyed.length, 2);
 	assert.doesNotMatch(JSON.stringify(errors.mock.calls.map(call => call.arguments)), /private-unit-token/);
+});
+
+
+test("real guild/create/upgrade commands share the persistent backend and return paginated sheets", async (t) => {
+	const { directory } = await temporarySave(t);
+	const progression = createProgressionService({ repository: createGameRepository(directory), now: () => 1000 });
+	const services: BotServices = { characters: createCharacterService(progression), guilds: createGuildService(progression) };
+	const create = command("create", { name: "Darwin", race: "Land Squid", class: "Battle-Felon" });
+	await handleCommand(create.interaction, services);
+	assert.ok(create.messages.at(-1)?.components?.length);
+	const guild = command("guild");
+	await handleCommand(guild.interaction, services);
+	assert.match(guild.messages.at(-1)?.embeds?.[0]?.title ?? "", /Guild of Server 111/);
+	const project = command("upgrade", { name: "workshop" });
+	await handleCommand(project.interaction, services);
+	assert.equal((await services.guilds!.getGuild("111")).guild.activeProject?.upgradeId, "workshop");
+	const nextId = guild.messages.at(-1)!.components![0]!.toJSON().components[2]!.custom_id!;
+	let updates = 0;
+	const button = { customId: nextId, guildId: "111", user: { id: "222" }, message: { id: "test-message" },
+		async deferUpdate() {}, async editReply(payload: Reply) { updates++; assert.match(payload.embeds?.[0]?.title ?? "", /Projects/); },
+	} as unknown as ButtonInteraction;
+	await handleButton(button, services);
+	assert.equal(updates, 1);
+});
+
+test("ready backfills guilds, join initializes once per event, and shutdown drains join work", async (t) => {
+	const { directory } = await temporarySave(t);
+	const { state } = mockDiscord(t);
+	state.initialGuilds.push({ id: "111", name: "Existing" });
+	const calls: string[] = [];
+	let release!: () => void;
+	const waiting = new Promise<void>((resolve) => { release = resolve; });
+	const services = boundServices(directory);
+	services.guilds = {
+		async ensureGuild(id, name) { calls.push(`${id}:${name}`); if (id === "333") await waiting; return createGuildState(id, 0, name); },
+		async getGuild() { throw new Error("Unexpected read"); },
+		async startUpgrade() { throw new Error("Unexpected project"); },
+	};
+	const handle = await startBot({ token: "unit-token" }, services);
+	assert.deepEqual(calls, ["111:Existing"]);
+	handle.client.emit(Events.GuildCreate, { id: "333", name: "New" } as Guild);
+	await nextTurn();
+	const stopped = stopBot(handle);
+	await nextTurn();
+	assert.equal(state.destroyed.length, 0);
+	handle.client.emit(Events.GuildCreate, { id: "444", name: "Ignored" } as Guild);
+	release();
+	await stopped;
+	assert.deepEqual(calls, ["111:Existing", "333:New"]);
+	assert.equal(state.destroyed.length, 1);
+});
+
+test("button interactions route through the bot and are drained before shutdown", async (t) => {
+	const { directory } = await temporarySave(t);
+	const { state } = mockDiscord(t);
+	let release!: () => void;
+	const waiting = new Promise<void>((resolve) => { release = resolve; });
+	let calls = 0, cleared = false;
+	const services = boundServices(directory);
+	services.pages = { async open() {}, async handleButton() { calls++; await waiting; return true; }, clear() { cleared = true; } };
+	const handle = await startBot({ token: "unit-token" }, services);
+	handle.client.emit(Events.InteractionCreate, {
+		isChatInputCommand: () => false, isAutocomplete: () => false, isButton: () => true,
+	} as unknown as ButtonInteraction);
+	await nextTurn();
+	assert.equal(calls, 1);
+	const stopped = stopBot(handle);
+	await nextTurn();
+	assert.equal(state.destroyed.length, 0);
+	release();
+	await stopped;
+	assert.equal(cleared, true);
 });

@@ -12,6 +12,9 @@ export type GuildState = {
 	lastSimulatedAtMs: number;
 	upgrades: GuildUpgradeState[];
 	activeProject: GuildProjectState | null;
+	/** Surplus from a completed work bar, retained until an eligible successor. */
+	questCarry: number;
+	upgradeCarry: number;
 };
 
 export type GuildQuestState = {
@@ -51,3 +54,11 @@ export type GuildProjectState = {
 	target: number;
 	startedAtMs: number;
 };
+
+export interface GuildSnapshot {
+	guild: GuildState;
+	members: GuildMemberSummary[];
+	contributionPerHour: number;
+	serverTimeMs: number;
+	pending: boolean;
+}

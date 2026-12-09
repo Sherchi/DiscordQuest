@@ -3,7 +3,7 @@ import test from "node:test";
 import type { PrimeStat } from "../game/CharacterState";
 import {
 	createGuildState, contributionRate, guildContributionRate,
-	calculateContribution, purchaseGuildUpgrade, startGuildUpgrade,
+	calculateContribution, purchaseGuildUpgrade, startGuildUpgrade, advanceGuild,
 } from "../game/GuildProgression";
 import { getQuestCost } from "../game/GuildQuestData";
 import { GameError } from "../game/Error";
@@ -159,4 +159,31 @@ test("starting the duplicate active upgrade preserves its existing state", () =>
 
 	assert.equal(duplicate, project);
 	assert.deepEqual(guild, before);
+});
+
+test("completion carries excess work, retains upgrade surplus, and generates quests beyond the catalog", () => {
+	const guild = createGuildState("server", 0, "Test");
+	guild.activeQuest!.progress = guild.activeQuest!.target - 10;
+	startGuildUpgrade(guild, "workshop");
+	guild.activeProject!.progress = 90;
+	advanceGuild(guild, [{ userId: "222", elapsedMs: 1000, contributionPoints: 30 }], 1000);
+	assert.equal(guild.completedQuestCount, 1);
+	assert.equal(guild.activeQuest!.progress, 20);
+	assert.equal(guild.activeQuest!.startedAtMs, 1000);
+	assert.equal(guild.activeProject, null);
+	assert.equal(guild.upgrades[0]?.level, 1);
+	assert.equal(guild.upgradeCarry, 20);
+	guild.lastSimulatedAtMs = 1000;
+	startGuildUpgrade(guild, "workshop");
+	advanceGuild(guild, [], 0);
+	assert.equal(guild.activeProject!.progress, 20);
+	const other = createGuildState("server", 0, "Test");
+	for (const state of [guild, other]) {
+		state.completedQuestCount = 99;
+		state.activeQuest!.progress = state.activeQuest!.target;
+		advanceGuild(state, [], 0);
+	}
+	assert.equal(guild.completedQuestCount, 100);
+	assert.equal(guild.activeQuest!.definitionId, "generated-101");
+	assert.equal(guild.activeQuest!.name, other.activeQuest!.name);
 });

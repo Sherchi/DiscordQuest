@@ -4,14 +4,18 @@ import {
 	Events,
 	GatewayIntentBits,
 	type Interaction,
+	type Guild,
 } from "discord.js";
 import type { BotConfig } from "../config";
 import type { CharacterServiceApi } from "../game/CharacterService";
+import type { GuildServiceApi } from "../game/GuildService";
+import { createPagination, type PaginationApi } from "./Pagination";
 import {
 	buildCommandDefinitions,
 	registerCommands,
 	handleCommand,
 	handleAutocomplete,
+	handleButton,
 } from "./Commands";
 
 // Names used in the UML, mapped to discord.js types.
@@ -20,6 +24,8 @@ type DiscordInteraction = Interaction;
 
 export interface BotServices {
 	characters: CharacterServiceApi;
+	guilds?: GuildServiceApi;
+	pages?: PaginationApi;
 }
 
 export interface BotHandle {
@@ -29,10 +35,6 @@ export interface BotHandle {
 	stopping: boolean;
 	stopPromise: Promise<void> | null;
 }
-
-// Lets onInteraction keep its UML signature with only one argument.
-// Each Discord client has its own services and shutdown state.
-const handles = new WeakMap<DiscordClient, BotHandle>();
 
 // 1. Export: startBot
 export async function startBot(
@@ -46,38 +48,26 @@ export async function startBot(
 
 	const handle: BotHandle = {
 		client,
-		services,
+		services: { ...services, pages: services.pages ?? createPagination() },
 		pending: new Set<Promise<void>>(),
 		stopping: false,
 		stopPromise: null,
 	};
 
-	handles.set(client, handle);
 
 	// Resolve after both ClientReady and onReady's command registration.
 	// Register this listener before logging in so the event cannot be missed.
 	const ready = new Promise<void>((resolve, reject) => {
 		client.once(Events.ClientReady, (readyClient) => {
-			void onReady(readyClient).then(resolve, reject);
+			void onReady(readyClient, handle).then(resolve, reject);
 		});
 	});
 
 	client.on(Events.InteractionCreate, (interaction) => {
-		if (handle.stopping) return;
-
-		const task = onInteraction(interaction);
-		handle.pending.add(task);
-
-		// Handle success and failure without leaving a rejected promise behind.
-		void task.then(
-			() => {
-				handle.pending.delete(task);
-			},
-			(error: unknown) => {
-				handle.pending.delete(task);
-				onClientError(error);
-			},
-		);
+		if (!handle.stopping) track(onInteraction(interaction, handle), handle);
+	});
+	client.on(Events.GuildCreate, (guild) => {
+		if (!handle.stopping) track(onGuildCreate(guild, handle), handle);
 	});
 
 	client.on(Events.Error, onClientError);
@@ -106,7 +96,7 @@ export async function stopBot(handle: BotHandle): Promise<void> {
 			try {
 				await handle.client.destroy();
 			} finally {
-				handles.delete(handle.client);
+				handle.services.pages?.clear();
 			}
 		})();
 	}
@@ -115,23 +105,29 @@ export async function stopBot(handle: BotHandle): Promise<void> {
 }
 
 // 3. Private helper: onReady
-async function onReady(client: DiscordClient): Promise<void> {
+async function onReady(client: DiscordClient, handle: BotHandle): Promise<void> {
 	if (!client.isReady()) {
 		throw new Error("The Discord client is not ready.");
 	}
 
 	const definitions = buildCommandDefinitions();
 	await registerCommands(client, definitions);
+	for (const guild of client.guilds.cache.values()) await onGuildCreate(guild, handle);
 
 	console.log("Discord bot ready; command registration completed.");
 }
 
-// 4. Private helper: onInteraction
+// 4. Private helper: onGuildCreate
+async function onGuildCreate(guild: Guild, handle: BotHandle): Promise<void> {
+	await handle.services.guilds?.ensureGuild(guild.id, guild.name);
+}
+
+// 5. Private helper: onInteraction
 async function onInteraction(
 	interaction: DiscordInteraction,
+	handle: BotHandle,
 ): Promise<void> {
-	const handle = handles.get(interaction.client);
-	if (!handle || handle.stopping) return;
+	if (handle.stopping) return;
 
 	if (interaction.isChatInputCommand()) {
 		await handleCommand(interaction, handle.services);
@@ -140,10 +136,12 @@ async function onInteraction(
 
 	if (interaction.isAutocomplete()) {
 		await handleAutocomplete(interaction);
+		return;
 	}
+	if (interaction.isButton()) await handleButton(interaction, handle.services);
 }
 
-// 5. Private helper: onClientError
+// 6. Private helper: onClientError
 function onClientError(error: unknown): void {
 	// Do not print raw errors: SDK request details/messages can contain secrets.
 	if (error instanceof DiscordAPIError) {
@@ -159,6 +157,14 @@ function onClientError(error: unknown): void {
 	});
 }
 
-// 6. Deferred in the UML: isBotInstalled(guildId).
-// 7. Deferred in the UML: getMemberAccess(guildId, userId).
-// Character commands do not need these dashboard/guild-access methods.
+// Deferred in the UML: isBotInstalled(guildId) and getMemberAccess(guildId, userId).
+// Current commands use server-derived IDs and registered-character checks.
+
+// 7. Private helper: track
+function track(task: Promise<void>, handle: BotHandle): void {
+	handle.pending.add(task);
+	void task.then(
+		() => { handle.pending.delete(task); },
+		(error: unknown) => { handle.pending.delete(task); onClientError(error); },
+	);
+}

@@ -4,8 +4,12 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { startBot, stopBot, type BotHandle, type BotServices } from "./bot/Bot";
 import { loadConfig } from "./config";
+import { createGameRepository } from "./storage/GameRepository";
+import { createProgressionService } from "./game/ProgressionService";
+import { createGuildService } from "./game/GuildService";
 import {
 	createPlayerCharacter,
+	createCharacterService,
 	getPlayerCharacter,
 	type CreatePlayerCharacterOptions,
 	type PlayerKey,
@@ -52,7 +56,7 @@ export async function main(): Promise<void> {
 	if (values.help) {
 		console.log("Usage: npm start -- [--save-dir path]");
 		console.log("Default: saves/two-player-check. Runs the checks once, then exits.");
-		console.log("npm run bot — connect to Discord and register /create and /character.");
+		console.log("npm run bot — connect to Discord and register /create, /character, /guild, and /upgrade.");
 		console.log("Bot configuration: DISCORD_TOKEN; optional DISCORDQUEST_SAVE_DIR.");
 		return;
 	}
@@ -64,11 +68,11 @@ export async function main(): Promise<void> {
 
 	const config = loadConfig(process.env);
 	const directory = values["save-dir"] ? resolve(values["save-dir"]) : config.savesDirectory;
+	const repository = createGameRepository(directory);
+	const progression = createProgressionService({ repository });
 	const services: BotServices = {
-		characters: {
-			createPlayerCharacter: (options) => createPlayerCharacter(options, directory),
-			getPlayerCharacter: (player) => getPlayerCharacter(player, directory),
-		},
+		characters: createCharacterService(progression),
+		guilds: createGuildService(progression),
 	};
 	const bot = await startBot(config.bot, services);
 	installShutdownHooks({ bot, stopping: false, stopPromise: null });

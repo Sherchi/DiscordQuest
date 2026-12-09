@@ -5,12 +5,16 @@ import {
 	type AutocompleteInteraction,
 	type ChatInputCommandInteraction,
 	type Client,
+	type ButtonInteraction,
 	type RESTPostAPIChatInputApplicationCommandsJSONBody,
 } from "discord.js";
 import type { PlayerKey } from "../game/CharacterService";
 import { K } from "../game/GameData";
 import type { BotServices } from "./Bot";
-import { buildCharacterEmbed, buildErrorReply } from "./Views";
+import { buildCharacterPages, buildGuildPages, buildErrorReply } from "./Views";
+import { createPagination } from "./Pagination";
+import { GUILD_UPGRADES } from "../game/GuildUpgradeData";
+import { GameError } from "../game/Error";
 
 export type CommandDefinition = RESTPostAPIChatInputApplicationCommandsJSONBody;
 type DiscordClient = Client;
@@ -43,6 +47,14 @@ export function buildCommandDefinitions(): CommandDefinition[] {
 			.setContexts(InteractionContextType.Guild)
 			.setIntegrationTypes(ApplicationIntegrationType.GuildInstall)
 			.toJSON(),
+		new SlashCommandBuilder()
+			.setName("guild").setDescription("View your server guild, quests, and projects")
+			.setContexts(InteractionContextType.Guild).setIntegrationTypes(ApplicationIntegrationType.GuildInstall).toJSON(),
+		new SlashCommandBuilder()
+			.setName("upgrade").setDescription("Start a passive guild upgrade project")
+			.setContexts(InteractionContextType.Guild).setIntegrationTypes(ApplicationIntegrationType.GuildInstall)
+			.addStringOption((option) => option.setName("name").setDescription("Project to research").setRequired(true)
+				.addChoices(...GUILD_UPGRADES.map((upgrade) => ({ name: upgrade.name, value: upgrade.id })))).toJSON(),
 	];
 }
 
@@ -71,8 +83,12 @@ export async function handleCommand(
 			await handleCreate(interaction, services);
 		} else if (interaction.commandName === "character") {
 			await handleCharacter(interaction, services);
+		} else if (interaction.commandName === "guild") {
+			await handleGuild(interaction, services);
+		} else if (interaction.commandName === "upgrade") {
+			await handleUpgrade(interaction, services);
 		} else {
-			throw new Error("This build supports /create and /character.");
+			throw new GameError("INVALID_OPTION", "Unknown game command.");
 		}
 	} catch (error) {
 		await replyFailure(interaction, error);
@@ -97,6 +113,12 @@ export async function handleAutocomplete(
 		.map((name) => ({ name, value: name })));
 }
 
+// Public: handleButton — component events use the same lifecycle routing.
+export async function handleButton(interaction: ButtonInteraction, services: BotServices): Promise<void> {
+	services.pages ??= createPagination();
+	await services.pages.handleButton(interaction);
+}
+
 // 5. Private helper: handleCreate
 async function handleCreate(
 	interaction: CommandInteraction,
@@ -114,11 +136,15 @@ async function handleCreate(
 	}
 
 	await interaction.deferReply();
+	await ensureGuild(interaction, services);
 	const character = await services.characters.createPlayerCharacter({
 		...player, name, race, class: characterClass,
 	});
-	await interaction.editReply({
-		embeds: [buildCharacterEmbed(character)], allowedMentions: noMentions,
+	services.pages ??= createPagination();
+	await services.pages.open(interaction, buildCharacterPages(character), async () => {
+		const current = await services.characters.getPlayerCharacter(player);
+		if (!current) throw new GameError("INVALID_OPTION", "Character no longer available.");
+		return buildCharacterPages(current);
 	});
 }
 
@@ -129,6 +155,7 @@ async function handleCharacter(
 ): Promise<void> {
 	const player = getGuildContext(interaction);
 	await interaction.deferReply();
+	await ensureGuild(interaction, services);
 	const character = await services.characters.getPlayerCharacter(player);
 	if (!character) {
 		await interaction.editReply({
@@ -138,16 +165,44 @@ async function handleCharacter(
 		return;
 	}
 
-	await interaction.editReply({
-		embeds: [buildCharacterEmbed(character)], allowedMentions: noMentions,
+	services.pages ??= createPagination();
+	await services.pages.open(interaction, buildCharacterPages(character), async () => {
+		const current = await services.characters.getPlayerCharacter(player);
+		if (!current) throw new GameError("INVALID_OPTION", "Character no longer available.");
+		return buildCharacterPages(current);
 	});
 }
 
-// 7–9. Deferred in the UML: handleGuild, handleGoal, handleUpgrade.
+// 7. Private helper: handleGuild
+async function handleGuild(interaction: CommandInteraction, services: BotServices): Promise<void> {
+	getGuildContext(interaction);
+	await interaction.deferReply();
+	await ensureGuild(interaction, services);
+	if (!services.guilds) throw new GameError("INVALID_OPTION", "Guild services are not configured.");
+	const guilds = services.guilds;
+	const guildId = interaction.guildId!;
+	services.pages ??= createPagination();
+	await services.pages.open(interaction, buildGuildPages(await guilds.getGuild(guildId)), async () => buildGuildPages(await guilds.getGuild(guildId)));
+}
+
+// 8. Deferred: handleGoal, until optional goal selection has rules.
+
+// 9. Private helper: handleUpgrade
+async function handleUpgrade(interaction: CommandInteraction, services: BotServices): Promise<void> {
+	const player = getGuildContext(interaction);
+	const upgradeId = interaction.options.getString("name", true);
+	await interaction.deferReply();
+	await ensureGuild(interaction, services);
+	if (!services.guilds) throw new GameError("INVALID_OPTION", "Guild services are not configured.");
+	const guilds = services.guilds;
+	const snapshot = await guilds.startUpgrade(player, upgradeId);
+	services.pages ??= createPagination();
+	await services.pages.open(interaction, buildGuildPages(snapshot), async () => buildGuildPages(await guilds.getGuild(player.guildId)));
+}
 
 // 10. Private helper: getGuildContext
-// Character-only phase: PlayerKey replaces the future GuildActor permission
-// object. Discord IDs still come from the interaction, never command options.
+// PlayerKey identifies the current actor; role-based management remains deferred.
+// Discord IDs come from the interaction, never command options.
 function getGuildContext(interaction: CommandInteraction): PlayerKey {
 	if (!interaction.guildId) throw new Error("Use these commands inside a server.");
 	return { guildId: interaction.guildId, userId: interaction.user.id };
@@ -158,14 +213,14 @@ async function replyFailure(
 	interaction: CommandInteraction,
 	error: unknown,
 ): Promise<void> {
-	const expected = error instanceof Error && [
+	const expected = error instanceof GameError || error instanceof Error && [
 		invalidInput,
 		"Use these commands inside a server.",
 		"This build supports /create and /character.",
 		"You already have a character in this server.",
 	].includes(error.message);
 	if (!expected) {
-		console.error("Character command failed.", {
+		console.error("Game command failed.", {
 			type: error instanceof Error ? error.constructor.name : typeof error,
 		});
 	}
@@ -178,5 +233,11 @@ async function replyFailure(
 		});
 	} else {
 		await interaction.reply(reply);
+	}
+}
+
+async function ensureGuild(interaction: CommandInteraction, services: BotServices): Promise<void> {
+	if (services.guilds && interaction.guildId) {
+		await services.guilds.ensureGuild(interaction.guildId, interaction.guild?.name ?? `Server ${interaction.guildId}`);
 	}
 }

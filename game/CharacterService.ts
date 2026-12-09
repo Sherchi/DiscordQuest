@@ -6,6 +6,8 @@ import { listClasses,listRaces } from "./GameData";
 import { advanceCharacter } from "./Progression";
 import { loadCharacter, saveCharacter } from "./SaveLoad";
 import {GameError} from "./Error";
+import type { ProgressionServiceApi } from "./ProgressionService";
+import { assertId } from "../storage/GameRepository";
 
 export interface PlayerKey {
 	guildId: string;
@@ -23,6 +25,38 @@ export interface CreatePlayerCharacterOptions extends PlayerKey {
 export interface CharacterServiceApi {
 	createPlayerCharacter: typeof createPlayerCharacter;
 	getPlayerCharacter: typeof getPlayerCharacter;
+}
+
+// Shared bot implementation. Standalone exports below remain console-prototype APIs.
+export function createCharacterService(progression: ProgressionServiceApi): CharacterServiceApi {
+	return {
+		async createPlayerCharacter(options) {
+			assertId(options.guildId);
+			assertId(options.userId);
+			const name = options.name.trim();
+			if (!name || name.length > 80 || !listRaces().includes(options.race) || !listClasses().includes(options.class)) {
+				throw new GameError("INVALID_OPTION", "Choose a valid name, race, and class.");
+			}
+			return progression.withCurrentGuild(options.guildId, (context) => {
+				if (Object.hasOwn(context.characters, options.userId)) throw new GameError("CHARACTER_EXISTS", "You already have a character in this server.");
+				const character = createCharacter({ ...options, name, seed: progression.newSeed() });
+				character.birthstamp = context.nowMs;
+				character.stamp = context.nowMs;
+				character.birthday = new Date(context.nowMs).toString();
+				character.date = character.birthday;
+				context.characters[options.userId] = {
+					schemaVersion: 1, guildId: options.guildId, userId: options.userId,
+					lastSimulatedAtMs: context.nowMs, guildContributionTotal: 0, character,
+				};
+				return character;
+			});
+		},
+		async getPlayerCharacter(player) {
+			assertId(player.guildId);
+			assertId(player.userId);
+			return progression.withCurrentGuild(player.guildId, (context) => context.characters[player.userId]?.character ?? null);
+		},
+	};
 }
 
 // Operations for the same character run in order within this Node process.

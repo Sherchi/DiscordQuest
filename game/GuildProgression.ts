@@ -1,8 +1,10 @@
 import type { GuildContribution, GuildQuestState, GuildState, GuildProjectState } from "./GuildState";
 import type { CharacterState, PrimeStat } from "./CharacterState";
-import { getGuildQuestDefinition } from "./GuildQuestData";
+import { generateGuildQuestName, getGuildQuestDefinition, getQuestCost } from "./GuildQuestData";
 import { GameError } from "./Error";
 import { advanceProgress } from "./ProgressMath";
+import { getGuildUpgradeDefinition } from "./GuildUpgradeData";
+import { createRandom } from "./Random";
 
 const PRIME_STATS: readonly PrimeStat[] = ["STR", "CON", "DEX", "INT", "WIS", "CHA"];
 const MS_PER_HOUR = 3_600_000;
@@ -28,6 +30,8 @@ export function createGuildState(
 		lastSimulatedAtMs: atMs,
 		upgrades: [],
 		activeProject: null,
+		questCarry: 0,
+		upgradeCarry: 0,
 	};
 
 	guild.activeQuest = selectNextQuest(guild, atMs);
@@ -100,211 +104,99 @@ export function calculateContribution(
 	return { userId, elapsedMs, contributionPoints };
 }
 
-// 5. Existing placeholder: replaced by start/complete project operations in step 5.
-/** @deprecated Upgrade projects are not implemented yet. Never grants a level. */
-export function purchaseGuildUpgrade(guild: GuildState, upgradeId: string): never {
-	throw new Error(
-		`Upgrade project ${upgradeId} for guild ${guild.guildId} is not implemented yet.`,
-	);
+/** Integer-millisecond simulation; rate changes apply at the next interval. */
+export function getNextGuildBoundaryMs(guild: GuildState, totalRate: number): number {
+	if (!Number.isFinite(totalRate) || totalRate < 0) throw new RangeError("Invalid total rate.");
+	const time = (bar: { progress: number; target: number } | null, carry: number) => {
+		if (!bar) return Infinity;
+		const remaining = bar.target - bar.progress - carry;
+		if (remaining <= 0) return 0;
+		return totalRate === 0 ? Infinity : Math.max(1, Math.ceil(remaining / totalRate * MS_PER_HOUR));
+	};
+	return Math.min(time(guild.activeQuest, guild.questCarry), time(guild.activeProject, guild.upgradeCarry));
 }
 
-// 6. Private helper: selectNextQuest
-function selectNextQuest(guild: GuildState, atMs: number): GuildQuestState | null {
-	if (!Number.isSafeInteger(guild.completedQuestCount) || guild.completedQuestCount < 0) {
-		throw new RangeError("completedQuestCount must be a non-negative safe integer.");
+export function advanceGuild(guild: GuildState, contributions: readonly GuildContribution[], elapsedMs: number) {
+	if (!Number.isSafeInteger(elapsedMs) || elapsedMs < 0) throw new RangeError("Invalid elapsed time.");
+	const atMs = guild.lastSimulatedAtMs + elapsedMs;
+	if (!Number.isSafeInteger(atMs)) throw new RangeError("Invalid simulation time.");
+	const ids = new Set<string>();
+	const points = contributions.reduce((sum, entry) => {
+		if (ids.has(entry.userId) || entry.elapsedMs !== elapsedMs || !Number.isFinite(entry.contributionPoints) || entry.contributionPoints < 0) {
+			throw new RangeError("Invalid or duplicate guild contribution.");
+		}
+		ids.add(entry.userId);
+		return sum + entry.contributionPoints;
+	}, 0);
+	if (!Number.isFinite(points)) throw new RangeError("Total work must be finite.");
+	const quest = guild.activeQuest;
+	const project = guild.activeProject;
+	const q = quest ? advanceProgress(quest.progress, quest.target, points + guild.questCarry) : null;
+	const u = project ? advanceProgress(project.progress, project.target, points + guild.upgradeCarry) : null;
+	if (quest && q) quest.progress = q.progress;
+	if (project && u) project.progress = u.progress;
+	if (q) guild.questCarry = q.overflow;
+	else guild.questCarry += points;
+	if (u) guild.upgradeCarry = u.overflow;
+	let completedQuestCount = 0;
+	const completedUpgradeCount = u?.completed ? 1 : 0;
+	if (u?.completed) completeGuildUpgrade(guild);
+	while (guild.activeQuest?.progress === guild.activeQuest?.target && guild.activeQuest) {
+		if (++completedQuestCount > 1000) throw new RangeError("Too many immediate quest completions.");
+		completeGuildQuest(guild, atMs);
+		const next = guild.activeQuest;
+		if (!next || guild.questCarry === 0) break;
+		const carried = advanceProgress(next.progress, next.target, guild.questCarry);
+		next.progress = carried.progress;
+		guild.questCarry = carried.overflow;
 	}
-
-	const questNumber = guild.completedQuestCount + 1;
-	const definition = getGuildQuestDefinition(`guild-quest-${questNumber}`, guild.guildLevel);
-	if (!definition) return null; // Post-catalog generation is a later task.
-
-	return {
-		instanceId: `${guild.guildId}:quest:${questNumber}`,
-		definitionId: definition.id,
-		name: definition.name,
-		progress: 0,
-		target: definition.contribution,
-		startedAtMs: atMs,
-	};
+	return { contributionPoints: points, completedQuestCount, completedUpgradeCount,
+		questOverflow: guild.questCarry, upgradeOverflow: guild.upgradeCarry };
 }
 
-export function startGuildUpgrade(
-	guild: GuildState,
-	upgradeId: string,
-	atMs: number = guild.lastSimulatedAtMs,
-): GuildProjectState {
-	if (typeof upgradeId !== "string" || upgradeId.length === 0) {
-		throw new GameError(
-			"INVALID_OPTION",
-			`Upgrade ${upgradeId} is not available for guild ${guild.guildId}.`,
-		);
+export function startGuildUpgrade(guild: GuildState, upgradeId: string, atMs = guild.lastSimulatedAtMs): GuildProjectState {
+	const definition = getGuildUpgradeDefinition(upgradeId);
+	if (!definition) throw new GameError("UPGRADE_LOCKED", `Upgrade ${upgradeId} is not available.`);
+	if (!Number.isSafeInteger(atMs) || atMs < 0) throw new GameError("INVALID_OPTION", "Invalid atMs.");
+	if (guild.activeProject?.upgradeId === upgradeId) return guild.activeProject;
+	if (guild.activeProject) throw new GameError("UPGRADE_LOCKED", "This guild already has an active upgrade project.");
+	const level = guild.upgrades.find((upgrade) => upgrade.upgradeId === upgradeId)?.level ?? 0;
+	if (!Number.isSafeInteger(level) || level < 0 || !Number.isSafeInteger(level + 1)) {
+		throw new GameError("INVALID_OPTION", "Invalid upgrade level.");
 	}
-
-	if (!Number.isSafeInteger(atMs) || atMs < 0) {
-		throw new GameError(
-			"INVALID_OPTION",
-			"atMs must be a non-negative safe integer.",
-		);
-	}
-
-	const existingProject = guild.activeProject;
-	if (existingProject?.upgradeId === upgradeId) {
-		return existingProject;
-	}
-
-	if (!guild.upgrades.some((u) => u.upgradeId === upgradeId)) {
-		throw new GameError(
-			"UPGRADE_LOCKED",
-			`Upgrade ${upgradeId} is not available for guild ${guild.guildId}.`,
-		);
-	}
-
-	const upgrade = guild.upgrades.find((u) => u.upgradeId === upgradeId);
-	if (!upgrade) {
-		throw new GameError(
-			"UPGRADE_LOCKED",
-			`Upgrade ${upgradeId} not found in guild ${guild.guildId}.`,
-		);
-	}
-
-	if (!Number.isSafeInteger(upgrade.level) || upgrade.level < 0) {
-		throw new GameError(
-			"INVALID_OPTION",
-			`Upgrade ${upgradeId} level must be a non-negative safe integer.`,
-		);
-	}
-
-	const targetLevel = upgrade.level + 1;
-	if (!Number.isSafeInteger(targetLevel) || targetLevel < 1) {
-		throw new GameError(
-			"INVALID_OPTION",
-			`Upgrade ${upgradeId} target level must be a positive safe integer.`,
-		);
-	}
-
-	const target = 100;
-	if (!Number.isSafeInteger(target) || target <= 0) {
-		throw new GameError(
-			"INVALID_OPTION",
-			"Upgrade project target must be a positive safe integer.",
-		);
-	}
-	if (existingProject) {
-		throw new GameError(
-			"UPGRADE_LOCKED",
-			`Guild ${guild.guildId} already has an active upgrade project.`,
-		);
-	}
-
-	const project: GuildProjectState = {
-		upgradeId,
-		targetLevel,
-		progress: 0,
-		target,
-		startedAtMs: atMs,
-	};
-
-	guild.activeProject = project;
-	return project;
+	guild.activeProject = { upgradeId, targetLevel: level + 1, progress: 0, target: definition.target, startedAtMs: atMs };
+	return guild.activeProject;
 }
 
 export function completeGuildUpgrade(guild: GuildState): void {
 	const project = guild.activeProject;
-
-	if (!project) {
-		throw new GameError(
-			"UPGRADE_LOCKED",
-			`Guild ${guild.guildId} has no active upgrade project to complete.`,
-		);
-	}		
-
-	//increase project level of the upgrade by 1.
-	if (project.progress >= project.target) {
-		guild.upgrades = guild.upgrades.map((u) =>
-			u.upgradeId === project.upgradeId ? { ...u, level: project.targetLevel } : u,
-		);
-		guild.activeProject = null;
-	}else{
-		throw new GameError(
-			"INSUFFICIENT_CONTRIBUTION",
-			`Guild ${guild.guildId} has not met the contribution target for upgrade ${project.upgradeId}.`,
-		);
-	}
-
+	if (!project) throw new GameError("UPGRADE_LOCKED", "There is no active upgrade project.");
+	if (project.progress < project.target) throw new GameError("INSUFFICIENT_CONTRIBUTION", "This upgrade is still in progress.");
+	const upgrade = guild.upgrades.find((entry) => entry.upgradeId === project.upgradeId);
+	if (upgrade) upgrade.level = project.targetLevel;
+	else guild.upgrades.push({ upgradeId: project.upgradeId, level: project.targetLevel });
+	guild.activeProject = null;
 }
-export function advanceGuild(
-	guild: GuildState,
-	contributions: readonly GuildContribution[],
-	elapsedMs: number,
-) {
-	if (!Number.isSafeInteger(elapsedMs) || elapsedMs < 0) {
-		throw new RangeError(
-			"elapsedMs must be a non-negative safe integer.",
-		);
-	}
 
-	const completedAtMs = guild.lastSimulatedAtMs + elapsedMs;
+/** @deprecated Use startGuildUpgrade; projects complete from earned work. */
+export function purchaseGuildUpgrade(guild: GuildState, upgradeId: string): never {
+	throw new Error(`Upgrade ${upgradeId} for ${guild.guildId} is not implemented as a purchase.`);
+}
 
-	if (!Number.isSafeInteger(completedAtMs)) {
-		throw new RangeError("Resulting simulation time is invalid.");
-	}
+function completeGuildQuest(guild: GuildState, atMs: number): void {
+	if (!Number.isSafeInteger(guild.guildLevel + 1) || !Number.isSafeInteger(guild.completedQuestCount + 1)) throw new RangeError("Guild level limit reached.");
+	guild.guildLevel += 1;
+	guild.completedQuestCount += 1;
+	guild.activeQuest = selectNextQuest(guild, atMs);
+}
 
-	// 1. Sum the work earned by the guild's members.
-	const points = contributions.reduce((total, contribution) => {
-		if (
-			contribution.elapsedMs !== elapsedMs
-			|| !Number.isFinite(contribution.contributionPoints)
-			|| contribution.contributionPoints < 0
-		) {
-			throw new RangeError(
-				"Contributions must contain valid work for this interval.",
-			);
-		}
-
-		return total + contribution.contributionPoints;
-	}, 0);
-
-	if (!Number.isFinite(points)) {
-		throw new RangeError("Total contribution must be finite.");
-	}
-
-	const quest = guild.activeQuest;
-	const project = guild.activeProject;
-
-	// 2. Calculate both results before changing either object.
-	const questResult = quest
-		? advanceProgress(quest.progress, quest.target, points)
-		: null;
-
-	const projectResult = project
-		? advanceProgress(project.progress, project.target, points)
-		: null;
-
-	// 3. Apply the calculated progress.
-	if (quest && questResult) {
-		quest.progress = questResult.progress;
-	}
-
-	if (project && projectResult) {
-		project.progress = projectResult.progress;
-	}
-
-	// 4. Handle completed projects using your existing function.
-	if (projectResult?.completed) {
-		completeGuildUpgrade(guild);
-	}
-
-	// 5. Handle completed quests.
-	if (questResult?.completed) {
-		guild.guildLevel += 1;
-		guild.completedQuestCount += 1;
-		guild.activeQuest = selectNextQuest(guild, completedAtMs);
-	}
-
-	// 6. Return work that still needs to be routed or saved.
+function selectNextQuest(guild: GuildState, atMs: number): GuildQuestState {
+	const number = guild.completedQuestCount + 1;
+	const definition = getGuildQuestDefinition(`guild-quest-${number}`, guild.guildLevel);
 	return {
-		contributionPoints: points,
-		questOverflow: questResult?.overflow ?? points,
-		upgradeOverflow: projectResult?.overflow ?? 0,
+		instanceId: `${guild.guildId}:quest:${number}`,
+		definitionId: definition?.id ?? `generated-${number}`,
+		name: definition?.name ?? generateGuildQuestName(createRandom(`${guild.guildId}:quest:${number}`)),
+		progress: 0, target: definition?.contribution ?? getQuestCost(guild.guildLevel), startedAtMs: atMs,
 	};
 }

@@ -158,3 +158,10 @@ export interface CharacterSave {
 	lastSimulatedAtMs: number;
 	character: CharacterState;
 }
+
+/** Ownership/accounting wrapper; the original character engine shape stays intact. */
+export interface CharacterRecord extends CharacterSave {
+	guildId: string;
+	userId: string;
+	guildContributionTotal: number;
+}
