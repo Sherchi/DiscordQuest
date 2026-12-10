@@ -2,6 +2,7 @@ import {
 	ApplicationIntegrationType,
 	InteractionContextType,
 	SlashCommandBuilder,
+	MessageFlags,
 	type AutocompleteInteraction,
 	type ChatInputCommandInteraction,
 	type Client,
@@ -11,7 +12,7 @@ import {
 import type { PlayerKey } from "../game/CharacterService";
 import { K } from "../game/GameData";
 import type { BotServices } from "./Bot";
-import { buildCharacterPages, buildGuildPages, buildErrorReply } from "./Views";
+import { buildCharacterPages, buildGuildPages, buildErrorReply, buildHelpPages } from "./Views";
 import { createPagination } from "./Pagination";
 import { GUILD_UPGRADES } from "../game/GuildUpgradeData";
 import { GameError } from "../game/Error";
@@ -55,6 +56,12 @@ export function buildCommandDefinitions(): CommandDefinition[] {
 			.setContexts(InteractionContextType.Guild).setIntegrationTypes(ApplicationIntegrationType.GuildInstall)
 			.addStringOption((option) => option.setName("name").setDescription("Project to research").setRequired(true)
 				.addChoices(...GUILD_UPGRADES.map((upgrade) => ({ name: upgrade.name, value: upgrade.id })))).toJSON(),
+		new SlashCommandBuilder()
+			.setName("Help")
+			.setDescription("View Available Commands and Usage")
+			.setContexts(InteractionContextType.Guild)
+			.setIntegrationTypes(ApplicationIntegrationType.GuildInstall)
+			.toJSON(),
 	];
 }
 
@@ -87,6 +94,8 @@ export async function handleCommand(
 			await handleGuild(interaction, services);
 		} else if (interaction.commandName === "upgrade") {
 			await handleUpgrade(interaction, services);
+		} else if (interaction.commandName === "Help") {
+			await handleHelp(interaction, services);
 		} else {
 			throw new GameError("INVALID_OPTION", "Unknown game command.");
 		}
@@ -206,6 +215,19 @@ async function handleUpgrade(interaction: CommandInteraction, services: BotServi
 function getGuildContext(interaction: CommandInteraction): PlayerKey {
 	if (!interaction.guildId) throw new Error("Use these commands inside a server.");
 	return { guildId: interaction.guildId, userId: interaction.user.id };
+}
+
+
+async function handleHelp(
+	interaction: CommandInteraction,
+	services: BotServices,
+): Promise<void> {
+	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+	const pages = buildHelpPages();
+
+	services.pages ??= createPagination();
+	await services.pages.open(interaction, pages, async () => pages);
 }
 
 // 11. Private helper: replyFailure

@@ -2,7 +2,7 @@
 
 DiscordQuest is an idle RPG bot for Discord and a homage to [Progress Quest](https://progressquest.com/). Create a character, choose a race and class, and let the adventure take care of itself.
 
-The goal is simple: check in occasionally, watch the numbers grow, and discover increasingly ridiculous equipment and spells. Today it's a rusty weapon; eventually, it's **+45 Impressive Ringmail Vambraces** and **Revolting Cloud CLXXIV**.
+The goal is simple: check in occasionally, watch the numbers grow, and get increasingly ridiculous equipment and spells. 
 
 ## The game
 
@@ -13,7 +13,7 @@ The goal is simple: check in occasionally, watch the numbers grow, and discover 
 
 ## Bot commands
 
-| Command | What it does |
+| Command | What it does right now |
 | --- | --- |
 | `/create` | Create your character with a name, race, and class. |
 | `/character` | View your character's stats, equipment, spells, inventory, and adventures. |
@@ -24,6 +24,6 @@ Use **◀️ Previous** and **▶️ Next** to browse information pages, and **�
 
 ## Credits
 
-Inspired by **Progress Quest**, created by **Eric Fredricksen**, and its wonderfully absurd approach to RPG progression. DiscordQuest brings that spirit to a shared Discord guild experience.
+Inspired by **Progress Quest**, created by **Eric Fredricksen**, and its original absurd approach to RPG progression. DiscordQuest brings that spirit to a shared Discord guild experience.
 
 Original Progress Quest source and data retain their copyright and permission notices in the relevant files.

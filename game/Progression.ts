@@ -27,7 +27,7 @@ import { createRandom } from "./Random";
 import { fromRoman, toRoman, roughTime} from "./utils";
 
 // Preserve the curve currently in DiscordQuest. Upstream pq-web uses 1.15.
-const LEVEL_GROWTH = 1.15;
+const LEVEL_GROWTH = 1.125;
 
 export function levelUpTime(level: number): number {
 	return Math.round((20 + Math.pow(LEVEL_GROWTH, level)) * 60);

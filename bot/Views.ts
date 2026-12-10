@@ -152,3 +152,50 @@ function fitEmbed(payload: EmbedPayload): EmbedPayload {
 	result.fields = (payload.fields ?? []).slice(0, 25).map((field) => ({ ...field, name: fitText(field.name || "Info", 256), value: fitText(field.value || "—", 1024) }));
 	return result;
 }
+
+export function buildHelpPages(): EmbedPayload[] {
+	return [
+		{
+			color: 0x7e57c2,
+			title: "DiscordQuest — Your character",
+			description:
+				"Create a character and let it adventure automatically. " +
+				"Check back whenever you want to see its progress.",
+			fields: [
+				{
+					name: "/create",
+					value: "Choose your character's name, race, and class. Each server has its own character.",
+				},
+				{
+					name: "/character",
+					value: "View your stats, equipment, spells, inventory, and personal adventures.",
+				},
+			],
+		},
+		{
+			color: 0x3b927f,
+			title: "DiscordQuest — Your guild",
+			description:
+				"Your character automatically joins this server's guild. " +
+				"Members contribute toward shared quests and upgrade projects.",
+			fields: [
+				{
+					name: "/guild",
+					value: "View the guild's quest, contribution rate, projects, and members.",
+				},
+				{
+					name: "/upgrade",
+					value: "Start an available guild upgrade project. You must have a character in this server.",
+				},
+				{
+					name: "/help",
+					value: "Open this guide.",
+				},
+				{
+					name: "Page controls",
+					value: "Use ◀️ Previous and ▶️ Next to browse. Use 🔄 Refresh on character and guild pages to see current progress.",
+				},
+			],
+		},
+	];
+}
