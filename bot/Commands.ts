@@ -57,7 +57,7 @@ export function buildCommandDefinitions(): CommandDefinition[] {
 			.addStringOption((option) => option.setName("name").setDescription("Project to research").setRequired(true)
 				.addChoices(...GUILD_UPGRADES.map((upgrade) => ({ name: upgrade.name, value: upgrade.id })))).toJSON(),
 		new SlashCommandBuilder()
-			.setName("Help")
+			.setName("help")
 			.setDescription("View Available Commands and Usage")
 			.setContexts(InteractionContextType.Guild)
 			.setIntegrationTypes(ApplicationIntegrationType.GuildInstall)
@@ -94,7 +94,7 @@ export async function handleCommand(
 			await handleGuild(interaction, services);
 		} else if (interaction.commandName === "upgrade") {
 			await handleUpgrade(interaction, services);
-		} else if (interaction.commandName === "Help") {
+		} else if (interaction.commandName === "help") {
 			await handleHelp(interaction, services);
 		} else {
 			throw new GameError("INVALID_OPTION", "Unknown game command.");
@@ -144,7 +144,9 @@ async function handleCreate(
 		throw new Error(invalidInput);
 	}
 
-	await interaction.deferReply();
+	await interaction.deferReply({
+		flags: MessageFlags.Ephemeral,
+	});
 	await ensureGuild(interaction, services);
 	const character = await services.characters.createPlayerCharacter({
 		...player, name, race, class: characterClass,
@@ -163,7 +165,9 @@ async function handleCharacter(
 	services: BotServices,
 ): Promise<void> {
 	const player = getGuildContext(interaction);
-	await interaction.deferReply();
+	await interaction.deferReply({
+		flags: MessageFlags.Ephemeral,
+	});
 	await ensureGuild(interaction, services);
 	const character = await services.characters.getPlayerCharacter(player);
 	if (!character) {
