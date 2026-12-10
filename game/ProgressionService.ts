@@ -26,11 +26,14 @@ export function createProgressionService(deps: {
 	newSeed?: () => string;
 	maxSteps?: number;
 	budgetMs?: number;
+	requestBudgetMs?: number;
 }): ProgressionServiceApi {
 	const now = deps.now ?? Date.now;
 	const maxSteps = deps.maxSteps ?? 10_000;
 	const budgetMs = deps.budgetMs ?? 150;
-	if (!Number.isSafeInteger(maxSteps) || maxSteps < 1 || !Number.isFinite(budgetMs) || budgetMs <= 0) throw new RangeError("Invalid catch-up budget.");
+	const requestBudgetMs = deps.requestBudgetMs ?? 5_000;
+	if (!Number.isSafeInteger(maxSteps) || maxSteps < 1 || !Number.isFinite(budgetMs) || budgetMs <= 0
+		|| !Number.isFinite(requestBudgetMs) || requestBudgetMs < 0) throw new RangeError("Invalid catch-up budget.");
 	return {
 		async ensureGuild(guildId, serverName) {
 			const requested = time(now());
@@ -58,9 +61,16 @@ export function createProgressionService(deps: {
 		},
 		async withCurrentGuild(guildId, action) {
 			const target = time(now());
-			const attempt = await run(guildId, target, action);
-			if (attempt.update.pending) throw new GameError("UPDATING", "The guild is catching up. Use the command or Refresh again shortly.");
-			return attempt.value!;
+			const deadline = performance.now() + requestBudgetMs;
+			while (true) {
+				const attempt = await run(guildId, target, action);
+				if (!attempt.update.pending) return attempt.value!;
+				if (performance.now() >= deadline) {
+					throw new GameError("UPDATING", "The guild is catching up. Use the command or Refresh again shortly.");
+				}
+				// Every chunk commits progress. Yield before continuing toward the same target.
+				await yieldTurn();
+			}
 		},
 		async catchUpGuild(guildId, throughMs) {
 			return (await run(guildId, time(throughMs))).update;

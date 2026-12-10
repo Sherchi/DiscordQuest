@@ -12,9 +12,9 @@ import { makeSave, temporarySave } from "./helpers";
 
 const input = { guildId: "111", userId: "222", name: "Darwin", race: "Land Squid", class: "Battle-Felon" };
 
-function services(directory: string, clock: { value: number }, maxSteps = 10_000) {
+function services(directory: string, clock: { value: number }, maxSteps = 10_000, requestBudgetMs = 5_000) {
 	const repository = createGameRepository(directory);
-	const progression = createProgressionService({ repository, now: () => clock.value, newSeed: () => "guild-test", maxSteps, budgetMs: 10_000 });
+	const progression = createProgressionService({ repository, now: () => clock.value, newSeed: () => "guild-test", maxSteps, budgetMs: 10_000, requestBudgetMs });
 	return { repository, progression, characters: createCharacterService(progression), guilds: createGuildService(progression) };
 }
 
@@ -87,7 +87,7 @@ test("project start requires registration and first-rank projects finish while q
 test("partial catch-up commits before UPDATING and never runs the requested action on stale state", async (t) => {
 	const { directory } = await temporarySave(t);
 	const clock = { value: 0 };
-	const app = services(directory, clock, 1);
+	const app = services(directory, clock, 1, 0);
 	await app.guilds.ensureGuild("111", "Test");
 	await app.characters.createPlayerCharacter(input);
 	clock.value = 10_000;
@@ -100,6 +100,45 @@ test("partial catch-up commits before UPDATING and never runs the requested acti
 	assert.equal((await app.progression.catchUpGuild("111", clock.value)).pending, false);
 	clock.value = 0;
 	assert.equal((await app.guilds.getGuild("111")).guild.lastSimulatedAtMs, 10_000);
+});
+
+test("one request drains multiple chunks to a fixed target and executes its action only once", async (t) => {
+	const { directory } = await temporarySave(t);
+	const base = createGameRepository(directory);
+	let commits = 0;
+	const repository: typeof base = {
+		withGuildTransaction: (guildId, action) => base.withGuildTransaction(guildId, (tx) => action({
+			...tx,
+			async saveSnapshot(records) { commits++; await tx.saveSnapshot(records); },
+		})),
+	};
+	let clock = 0;
+	let clockReads = 0;
+	const progression = createProgressionService({ repository, now: () => { clockReads++; return clock; },
+		newSeed: () => "guild-test", maxSteps: 1, requestBudgetMs: 10_000 });
+	const characters = createCharacterService(progression);
+	await progression.ensureGuild("111", "Test");
+	await characters.createPlayerCharacter(input);
+	await characters.createPlayerCharacter({ ...input, userId: "333", name: "Mira" });
+	clock = 60_000;
+	commits = 0;
+	const beforeReads = clockReads;
+	let actions = 0;
+	const result = await progression.withCurrentGuild("111", (context) => {
+		actions++;
+		assert.equal(context.guild.lastSimulatedAtMs, 60_000);
+		assert.ok(Object.values(context.characters).every((member) => member.lastSimulatedAtMs === 60_000));
+		return "ready";
+	});
+	assert.equal(result, "ready");
+	assert.ok(commits > 1);
+	assert.equal(clockReads - beforeReads, 1);
+	assert.equal(actions, 1);
+	const stored = JSON.parse(await readFile(resolve(directory, ".guilds", "111.json"), "utf8"));
+	assert.ok(Object.values(stored.characters).every((member) => (member as { guildContributionTotal: number }).guildContributionTotal > 0));
+	const beforeRepeat = await readFile(resolve(directory, ".guilds", "111.json"), "utf8");
+	await characters.getPlayerCharacter(input);
+	assert.equal(await readFile(resolve(directory, ".guilds", "111.json"), "utf8"), beforeRepeat);
 });
 
 test("failed snapshot actions roll back all changes and corrupt saves are preserved", async (t) => {
