@@ -20,11 +20,12 @@ export function createGuildState(
 	}
 
 	const guild: GuildState = {
-		schemaVersion: 1,
+		schemaVersion: 2,
 		guildId,
 		guildName: `Guild of ${serverName}`,
 		guildLevel: 1,
 		guildMemberCount: 0,
+		totalContributionEarned: 0,
 		completedQuestCount: 0,
 		activeQuest: null,
 		lastSimulatedAtMs: atMs,
@@ -129,10 +130,16 @@ export function advanceGuild(guild: GuildState, contributions: readonly GuildCon
 		return sum + entry.contributionPoints;
 	}, 0);
 	if (!Number.isFinite(points)) throw new RangeError("Total work must be finite.");
+	const totalContributionEarned = guild.totalContributionEarned + points;
+	if (!Number.isFinite(guild.totalContributionEarned) || guild.totalContributionEarned < 0
+		|| !Number.isFinite(totalContributionEarned)) throw new RangeError("Invalid lifetime guild contribution.");
 	const quest = guild.activeQuest;
 	const project = guild.activeProject;
 	const q = quest ? advanceProgress(quest.progress, quest.target, points + guild.questCarry) : null;
 	const u = project ? advanceProgress(project.progress, project.target, points + guild.upgradeCarry) : null;
+	// Count newly earned work once, regardless of how many progress bars it advances.
+	// Applying already-earned carry with zero new work leaves this total unchanged.
+	guild.totalContributionEarned = totalContributionEarned;
 	if (quest && q) quest.progress = q.progress;
 	if (project && u) project.progress = u.progress;
 	if (q) guild.questCarry = q.overflow;

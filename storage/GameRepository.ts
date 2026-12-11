@@ -7,10 +7,17 @@ import { assertCharacterSave, loadCharacter } from "../game/SaveLoad";
 import { GameError, InvalidSaveError } from "../game/Error";
 
 export interface GuildRecords {
-	schemaVersion: 1;
+	schemaVersion: 2;
 	guild: GuildState;
 	characters: Record<string, CharacterRecord>;
 }
+
+type LegacyGuildRecords = Omit<GuildRecords, "schemaVersion" | "guild"> & {
+	schemaVersion: 1;
+	guild: Omit<GuildState, "schemaVersion" | "totalContributionEarned"> & { schemaVersion: 1 };
+};
+
+type StoredGuildRecords = GuildRecords | LegacyGuildRecords;
 
 export interface GuildTransaction {
 	loadSnapshot(): Promise<GuildRecords | null>;
@@ -34,10 +41,17 @@ export function createGameRepository(directory: string): GameRepository {
 			const task = previous.catch(() => undefined).then(async () => {
 				let staged: GuildRecords | null = null;
 				const result = await action({
-					loadSnapshot: () => loadSnapshot(path, guildId),
+					async loadSnapshot() {
+						const loaded = await loadSnapshot(path, guildId);
+						if (!loaded) return null;
+						// Commit a successful migration under the same lock and atomic save path.
+						if (loaded.migrated) staged = structuredClone(loaded.records);
+						return loaded.records;
+					},
 					loadCharacterFiles: () => loadCharacterFiles(directory, guildId),
 					async saveSnapshot(records) {
 						assertGuildRecords(records, guildId);
+						if (records.schemaVersion !== 2) throw new InvalidSaveError("Only version 2 guild snapshots can be saved.");
 						staged = structuredClone(records);
 					},
 				});
@@ -62,7 +76,7 @@ export function assertId(value: string): void {
 }
 
 
-async function loadSnapshot(path: string, guildId: string): Promise<GuildRecords | null> {
+async function loadSnapshot(path: string, guildId: string): Promise<{ records: GuildRecords; migrated: boolean } | null> {
 	let text: string;
 	try { text = await readFile(path, "utf8"); }
 	catch (error) {
@@ -73,7 +87,12 @@ async function loadSnapshot(path: string, guildId: string): Promise<GuildRecords
 	try { value = JSON.parse(text); }
 	catch (cause) { throw new InvalidSaveError("Cannot parse guild snapshot.", { cause }); }
 	assertGuildRecords(value, guildId);
-	return value;
+	if (value.schemaVersion === 2) return { records: value, migrated: false };
+	const totalContributionEarned = Object.values(value.characters).reduce((total, member) => total + member.guildContributionTotal, 0);
+	const records: GuildRecords = { ...value, schemaVersion: 2,
+		guild: { ...value.guild, schemaVersion: 2, totalContributionEarned } };
+	assertGuildRecords(records, guildId);
+	return { records, migrated: true };
 }
 
 async function loadCharacterFiles(directory: string, guildId: string) {
@@ -108,7 +127,7 @@ async function writeSnapshot(path: string, records: GuildRecords): Promise<void>
 }
 
 
-function assertGuildRecords(value: unknown, guildId: string): asserts value is GuildRecords {
+function assertGuildRecords(value: unknown, guildId: string): asserts value is StoredGuildRecords {
 	const fail = (): never => { throw new InvalidSaveError("Invalid guild snapshot; the saved file was left untouched."); };
 	const record = (v: unknown): Record<string, unknown> => {
 		if (!v || typeof v !== "object" || Array.isArray(v)) return fail();
@@ -125,12 +144,13 @@ function assertGuildRecords(value: unknown, guildId: string): asserts value is G
 	};
 	const string = (v: unknown): string => { if (typeof v !== "string") return fail(); return v; };
 	const snapshot = record(value);
-	if (snapshot.schemaVersion !== 1) fail();
+	if (snapshot.schemaVersion !== 1 && snapshot.schemaVersion !== 2) fail();
 	const guild = record(snapshot.guild);
-	if (guild.schemaVersion !== 1 || guild.guildId !== guildId) fail();
+	if (guild.schemaVersion !== snapshot.schemaVersion || guild.guildId !== guildId) fail();
 	string(guild.guildName);
 	integer(guild.guildLevel, 1);
 	integer(guild.completedQuestCount);
+	if (snapshot.schemaVersion === 2) number(guild.totalContributionEarned);
 	const cursor = integer(guild.lastSimulatedAtMs);
 	number(guild.questCarry);
 	number(guild.upgradeCarry);

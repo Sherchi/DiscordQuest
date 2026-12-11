@@ -55,7 +55,7 @@ export function createProgressionService(deps: {
 				}
 				const guild = createGuildState(guildId, cutover, serverName);
 				guild.guildMemberCount = Object.keys(characters).length;
-				await tx.saveSnapshot({ schemaVersion: 1, guild, characters });
+				await tx.saveSnapshot({ schemaVersion: 2, guild, characters });
 				return structuredClone(guild);
 			});
 		},
@@ -87,7 +87,7 @@ export function createProgressionService(deps: {
 			const value = !update.pending && action ? action(context) : undefined;
 			if (value instanceof Promise) throw new TypeError("Guild snapshot actions must be synchronous.");
 			context.guild.guildMemberCount = Object.keys(context.characters).length;
-			await tx.saveSnapshot({ schemaVersion: 1, guild: context.guild, characters: context.characters });
+			await tx.saveSnapshot({ schemaVersion: 2, guild: context.guild, characters: context.characters });
 			return { update, value: value === undefined ? undefined : structuredClone(value) };
 		});
 	}

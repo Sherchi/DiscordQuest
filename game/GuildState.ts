@@ -1,11 +1,13 @@
 import type { CharacterTraits } from "./CharacterState";
 
 export type GuildState = {
-	schemaVersion: 1;
+	schemaVersion: 2;
 	guildId: string;
 	guildName: string;
 	guildLevel: number;
 	guildMemberCount: number;
+	/** Earned guild work, credited once and retained when characters are removed. */
+	totalContributionEarned: number;
 	/** Completed opening quests; the next quest number is this value + 1. */
 	completedQuestCount: number;
 	activeQuest: GuildQuestState | null;
@@ -40,6 +42,18 @@ export type GuildMemberSummary = {
 	userClass: CharacterTraits["Class"];
 	contribution: number;
 };
+
+export interface GuildLeaderboardEntry extends GuildMemberSummary {
+	/** Competition ranking: equal contribution receives equal rank (1, 1, 3). */
+	rank: number;
+}
+
+export interface GuildLeaderboardSnapshot {
+	guild: GuildState;
+	entries: GuildLeaderboardEntry[];
+	contributionPerHour: number;
+	serverTimeMs: number;
+}
 
 export type GuildContribution = {
 	userId: string;

@@ -12,7 +12,7 @@ import {
 import type { PlayerKey } from "../game/CharacterService";
 import { K } from "../game/GameData";
 import type { BotServices } from "./Bot";
-import { buildCharacterPages, buildGuildPages, buildErrorReply, buildHelpPages } from "./Views";
+import { buildCharacterPages, buildGuildPages, buildLeaderboardPages, buildErrorReply, buildHelpPages } from "./Views";
 import { createPagination } from "./Pagination";
 import { GUILD_UPGRADES } from "../game/GuildUpgradeData";
 import { GameError } from "../game/Error";
@@ -50,6 +50,9 @@ export function buildCommandDefinitions(): CommandDefinition[] {
 			.toJSON(),
 		new SlashCommandBuilder()
 			.setName("guild").setDescription("View your server guild, quests, and projects")
+			.setContexts(InteractionContextType.Guild).setIntegrationTypes(ApplicationIntegrationType.GuildInstall).toJSON(),
+		new SlashCommandBuilder()
+			.setName("leaderboard").setDescription("Rank this server's characters by earned guild contribution")
 			.setContexts(InteractionContextType.Guild).setIntegrationTypes(ApplicationIntegrationType.GuildInstall).toJSON(),
 		new SlashCommandBuilder()
 			.setName("upgrade").setDescription("Start a passive guild upgrade project")
@@ -92,6 +95,8 @@ export async function handleCommand(
 			await handleCharacter(interaction, services);
 		} else if (interaction.commandName === "guild") {
 			await handleGuild(interaction, services);
+		} else if (interaction.commandName === "leaderboard") {
+			await handleLeaderboard(interaction, services);
 		} else if (interaction.commandName === "upgrade") {
 			await handleUpgrade(interaction, services);
 		} else if (interaction.commandName === "help") {
@@ -122,13 +127,13 @@ export async function handleAutocomplete(
 		.map((name) => ({ name, value: name })));
 }
 
-// Public: handleButton — component events use the same lifecycle routing.
+// 5. Export: handleButton — component events use the same lifecycle routing.
 export async function handleButton(interaction: ButtonInteraction, services: BotServices): Promise<void> {
 	services.pages ??= createPagination();
 	await services.pages.handleButton(interaction);
 }
 
-// 5. Private helper: handleCreate
+// 6. Private helper: handleCreate
 async function handleCreate(
 	interaction: CommandInteraction,
 	services: BotServices,
@@ -159,7 +164,7 @@ async function handleCreate(
 	});
 }
 
-// 6. Private helper: handleCharacter
+// 7. Private helper: handleCharacter
 async function handleCharacter(
 	interaction: CommandInteraction,
 	services: BotServices,
@@ -186,7 +191,7 @@ async function handleCharacter(
 	});
 }
 
-// 7. Private helper: handleGuild
+// 8. Private helper: handleGuild
 async function handleGuild(interaction: CommandInteraction, services: BotServices): Promise<void> {
 	getGuildContext(interaction);
 	await interaction.deferReply();
@@ -198,9 +203,21 @@ async function handleGuild(interaction: CommandInteraction, services: BotService
 	await services.pages.open(interaction, buildGuildPages(await guilds.getGuild(guildId)), async () => buildGuildPages(await guilds.getGuild(guildId)));
 }
 
-// 8. Deferred: handleGoal, until optional goal selection has rules.
+// 9. Private helper: handleLeaderboard
+async function handleLeaderboard(interaction: CommandInteraction, services: BotServices): Promise<void> {
+	const { guildId } = getGuildContext(interaction);
+	await interaction.deferReply();
+	await ensureGuild(interaction, services);
+	if (!services.guilds) throw new GameError("INVALID_OPTION", "Guild services are not configured.");
+	const guilds = services.guilds;
+	services.pages ??= createPagination();
+	await services.pages.open(interaction, buildLeaderboardPages(await guilds.getLeaderboard(guildId)),
+		async () => buildLeaderboardPages(await guilds.getLeaderboard(guildId)));
+}
 
-// 9. Private helper: handleUpgrade
+// Deferred: handleGoal, until optional goal selection has rules.
+
+// 10. Private helper: handleUpgrade
 async function handleUpgrade(interaction: CommandInteraction, services: BotServices): Promise<void> {
 	const player = getGuildContext(interaction);
 	const upgradeId = interaction.options.getString("name", true);
@@ -213,15 +230,7 @@ async function handleUpgrade(interaction: CommandInteraction, services: BotServi
 	await services.pages.open(interaction, buildGuildPages(snapshot), async () => buildGuildPages(await guilds.getGuild(player.guildId)));
 }
 
-// 10. Private helper: getGuildContext
-// PlayerKey identifies the current actor; role-based management remains deferred.
-// Discord IDs come from the interaction, never command options.
-function getGuildContext(interaction: CommandInteraction): PlayerKey {
-	if (!interaction.guildId) throw new Error("Use these commands inside a server.");
-	return { guildId: interaction.guildId, userId: interaction.user.id };
-}
-
-
+// 11. Private helper: handleHelp
 async function handleHelp(
 	interaction: CommandInteraction,
 	services: BotServices,
@@ -234,7 +243,16 @@ async function handleHelp(
 	await services.pages.open(interaction, pages, async () => pages);
 }
 
-// 11. Private helper: replyFailure
+// 12. Private helper: getGuildContext
+// PlayerKey identifies the current actor; role-based management remains deferred.
+// Discord IDs come from the interaction, never command options.
+function getGuildContext(interaction: CommandInteraction): PlayerKey {
+	if (!interaction.guildId) throw new Error("Use these commands inside a server.");
+	return { guildId: interaction.guildId, userId: interaction.user.id };
+}
+
+
+// 13. Private helper: replyFailure
 async function replyFailure(
 	interaction: CommandInteraction,
 	error: unknown,
@@ -262,6 +280,7 @@ async function replyFailure(
 	}
 }
 
+// 14. Private helper: ensureGuild
 async function ensureGuild(interaction: CommandInteraction, services: BotServices): Promise<void> {
 	if (services.guilds && interaction.guildId) {
 		await services.guilds.ensureGuild(interaction.guildId, interaction.guild?.name ?? `Server ${interaction.guildId}`);

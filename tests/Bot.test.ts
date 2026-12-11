@@ -45,6 +45,7 @@ function command(name: string, values: Record<string, string> = {}, guildId: str
 		guildId,
 		user: { id: userId },
 		deferred: false,
+		deferFlags: undefined as number | undefined,
 		replied: false,
 		options: {
 			getString(key: string, required = false) {
@@ -53,7 +54,7 @@ function command(name: string, values: Record<string, string> = {}, guildId: str
 				return value ?? null;
 			},
 		},
-		async deferReply() { mock.deferred = true; },
+		async deferReply(options?: { flags?: number }) { mock.deferred = true; mock.deferFlags = options?.flags; },
 		async reply(payload: Reply) { mock.replied = true; messages.push(payload); },
 		async editReply(payload: Reply) { mock.replied = true; messages.push(payload); return { id: "test-message" }; },
 	};
@@ -69,9 +70,9 @@ function boundServices(directory: string): BotServices {
 	};
 }
 
-test("command definitions expose create, character, guild, and upgrade with race/class autocomplete", () => {
+test("command definitions expose all six commands with race/class autocomplete", () => {
 	const definitions = buildCommandDefinitions();
-	assert.deepEqual(definitions.map(command => command.name), ["create", "character", "guild", "upgrade"]);
+	assert.deepEqual(definitions.map(command => command.name), ["create", "character", "guild", "leaderboard", "upgrade", "help"]);
 	const options = definitions[0]?.options;
 	assert.ok(options);
 	assert.deepEqual(options.map(option => option.name), ["name", "race", "class"]);
@@ -92,7 +93,7 @@ test("registration upserts the application commands using the ready SDK client",
 	const definitions = buildCommandDefinitions();
 	await registerCommands(client, definitions);
 	assert.deepEqual(calls, definitions);
-	assert.deepEqual(calls.map(definition => definition.name), ["create", "character", "guild", "upgrade"]);
+	assert.deepEqual(calls.map(definition => definition.name), ["create", "character", "guild", "leaderboard", "upgrade", "help"]);
 });
 
 test("create derives ownership from Discord and defers before doing service work", async () => {
@@ -275,10 +276,10 @@ test("startBot waits for registration and only registers once per client", async
 	assert.equal(state.registrations.length, 1);
 	release();
 	const handle = await started;
-	assert.equal(state.registrations.length, 4);
+	assert.equal(state.registrations.length, 6);
 	handle.client.emit(Events.ClientReady, handle.client as Client<true>);
 	await nextTurn();
-	assert.equal(state.registrations.length, 4);
+	assert.equal(state.registrations.length, 6);
 	await stopBot(handle);
 });
 
@@ -352,6 +353,51 @@ test("real guild/create/upgrade commands share the persistent backend and return
 	assert.equal(updates, 1);
 });
 
+test("leaderboard is public, works for spectators, and Refresh reloads saved contribution", async (t) => {
+	const { directory } = await temporarySave(t);
+	let now = 0;
+	const progression = createProgressionService({ repository: createGameRepository(directory), now: () => now });
+	const services: BotServices = { characters: createCharacterService(progression), guilds: createGuildService(progression) };
+	for (const [userId, name] of [["222", "Alice"], ["333", "Mira"]]) {
+		const create = command("create", { name: name!, race: "Land Squid", class: "Battle-Felon" }, "111", userId);
+		await handleCommand(create.interaction, services);
+		assert.equal(create.mock.deferFlags, MessageFlags.Ephemeral);
+	}
+	await progression.withCurrentGuild("111", (context) => {
+		context.characters["222"]!.guildContributionTotal = 200;
+		context.characters["333"]!.guildContributionTotal = 50;
+		context.guild.totalContributionEarned = 250;
+	});
+	const request = command("leaderboard", {}, "111", "999");
+	await handleCommand(request.interaction, services);
+	assert.equal(request.mock.deferFlags, undefined);
+	const reply = request.messages.at(-1)!;
+	assert.match(reply.embeds?.[0]?.title ?? "", /Contribution leaderboard/);
+	assert.match(reply.embeds?.[0]?.description ?? "", /Guild lifetime: 250 points/);
+	const rows = reply.embeds![0]!.fields!.map((field) => field.value).join("");
+	assert.ok(rows.indexOf("Alice") < rows.indexOf("Mira"));
+	assert.equal((await services.guilds!.getGuild("111")).members.length, 2);
+	now = 60_000;
+	let updates = 0;
+	const refreshId = reply.components![0]!.toJSON().components[3]!.custom_id!;
+	await handleButton({ customId: refreshId, guildId: "111", user: { id: "999" }, message: { id: "test-message" },
+		async deferUpdate() {}, async editReply() { updates++; },
+	} as unknown as ButtonInteraction, services);
+	assert.equal(updates, 1);
+	assert.ok((await services.guilds!.getGuild("111")).guild.totalContributionEarned > 250);
+	const guild = command("guild");
+	await handleCommand(guild.interaction, services);
+	assert.equal(guild.mock.deferFlags, undefined);
+	assert.ok(guild.messages.at(-1)?.embeds?.[0]?.fields?.some((field) => field.name === "Guild lifetime contribution"));
+	const help = command("help");
+	await handleCommand(help.interaction, services);
+	assert.equal(help.mock.deferFlags, MessageFlags.Ephemeral);
+	const dm = command("leaderboard", {}, null);
+	await handleCommand(dm.interaction, services);
+	assert.equal(dm.mock.deferred, false);
+	assert.equal(dm.messages.at(-1)?.flags, MessageFlags.Ephemeral);
+});
+
 test("ready backfills guilds, join initializes once per event, and shutdown drains join work", async (t) => {
 	const { directory } = await temporarySave(t);
 	const { state } = mockDiscord(t);
@@ -363,6 +409,7 @@ test("ready backfills guilds, join initializes once per event, and shutdown drai
 	services.guilds = {
 		async ensureGuild(id, name) { calls.push(`${id}:${name}`); if (id === "333") await waiting; return createGuildState(id, 0, name); },
 		async getGuild() { throw new Error("Unexpected read"); },
+		async getLeaderboard() { throw new Error("Unexpected leaderboard"); },
 		async startUpgrade() { throw new Error("Unexpected project"); },
 	};
 	const handle = await startBot({ token: "unit-token" }, services);

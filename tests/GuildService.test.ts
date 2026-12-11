@@ -96,6 +96,7 @@ test("partial catch-up commits before UPDATING and never runs the requested acti
 	assert.equal(actions, 0);
 	const after = JSON.parse(await readFile(resolve(directory, ".guilds", "111.json"), "utf8"));
 	assert.ok(after.guild.lastSimulatedAtMs > 0 && after.guild.lastSimulatedAtMs < clock.value);
+	assert.ok(after.guild.totalContributionEarned > 0);
 	for (let i = 0; i < 20; i++) if (!(await app.progression.catchUpGuild("111", clock.value)).pending) break;
 	assert.equal((await app.progression.catchUpGuild("111", clock.value)).pending, false);
 	clock.value = 0;
@@ -182,5 +183,6 @@ test("rate-changing quest completions agree across large and partitioned catch-u
 	assert.equal(split.guild.guildLevel, 2);
 	assert.ok(Math.abs(whole.guild.activeQuest!.progress - split.guild.activeQuest!.progress) < 1e-8);
 	assert.ok(Math.abs(whole.members[0]!.contribution - split.members[0]!.contribution) < 1e-8);
+	assert.ok(Math.abs(whole.guild.totalContributionEarned - split.guild.totalContributionEarned) < 1e-8);
 	assert.deepEqual(await apps[0]!.characters.getPlayerCharacter(input), await apps[1]!.characters.getPlayerCharacter(input));
 });

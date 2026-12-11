@@ -1,6 +1,6 @@
 import { escapeMarkdown, MessageFlags, type APIEmbed, type InteractionReplyOptions } from "discord.js";
 import type { CharacterState, ProgressState } from "../game/CharacterState";
-import type { GuildSnapshot } from "../game/GuildState";
+import type { GuildSnapshot, GuildLeaderboardSnapshot } from "../game/GuildState";
 import { GameError } from "../game/Error";
 import { getGuildUpgradeDefinition } from "../game/GuildUpgradeData";
 
@@ -52,6 +52,7 @@ export function buildGuildPages(snapshot: GuildSnapshot): EmbedPayload[] {
 		...base, title: guild.guildName, description: `Guild level ${guild.guildLevel} • ${members.length} registered characters`,
 		fields: [
 			{ name: "Contribution rate", value: `${points(contributionPerHour)} points/hour` },
+			{ name: "Guild lifetime contribution", value: `${points(guild.totalContributionEarned)} points` },
 			{ name: "Shared quest", value: quest ? `${quest.name}\n${formatWork(quest.progress, quest.target)}` : "No active quest" },
 			{ name: "Quest estimate", value: quest && contributionPerHour > 0 ? `${points((quest.target - quest.progress) / contributionPerHour)} hours at the current rate` : "Waiting for contributing characters" },
 			{ name: "Completed quests", value: String(guild.completedQuestCount) },
@@ -66,6 +67,67 @@ export function buildGuildPages(snapshot: GuildSnapshot): EmbedPayload[] {
 	], base));
 	pages.push(...rowPages(`${guild.guildName} — Members`, [...members].sort((a, b) => b.contribution - a.contribution).map((member) => `${member.userName} • Lv ${member.userLevel} ${member.userRace} ${member.userClass}\n${points(member.contribution)} lifetime guild contribution`), base));
 	return pages;
+}
+
+export function buildLeaderboardPages(snapshot: GuildLeaderboardSnapshot): EmbedPayload[] {
+	const { guild, entries, contributionPerHour } = snapshot;
+	const rows = entries.length ? entries.map((member) => `${member.rank}. ${member.userName} • Lv ${member.userLevel} ${member.userRace} ${member.userClass}\n${points(member.contribution)} earned guild contribution`) : ["No characters yet. Use /create to join this guild."];
+	return rowPages(`${guild.guildName} — Contribution leaderboard`, rows, {
+		color: 0x3b927f,
+		timestamp: new Date(guild.lastSimulatedAtMs).toISOString(),
+		description: `Guild lifetime: ${points(guild.totalContributionEarned)} points\nCurrent output: ${points(contributionPerHour)} points/hour`,
+	});
+}
+
+export function buildHelpPages(): EmbedPayload[] {
+	return [
+		{
+			color: 0x7e57c2,
+			title: "DiscordQuest — Your character",
+			description:
+				"Create a character and let it adventure automatically. " +
+				"Check back whenever you want to see its progress.",
+			fields: [
+				{
+					name: "/create",
+					value: "Choose your character's name, race, and class. Each server has its own character.",
+				},
+				{
+					name: "/character",
+					value: "View your stats, equipment, spells, inventory, and personal adventures.",
+				},
+			],
+		},
+		{
+			color: 0x3b927f,
+			title: "DiscordQuest — Your guild",
+			description:
+				"Your character automatically joins this server's guild. " +
+				"Members contribute toward shared quests and upgrade projects.",
+			fields: [
+				{
+					name: "/guild",
+					value: "View the guild's quest, contribution rate, projects, and members.",
+				},
+				{
+					name: "/leaderboard",
+					value: "Rank this server's characters by accumulated guild contribution and see the permanent guild lifetime total.",
+				},
+				{
+					name: "/upgrade",
+					value: "Start an available guild upgrade project. You must have a character in this server.",
+				},
+				{
+					name: "/help",
+					value: "Open this guide.",
+				},
+				{
+					name: "Page controls",
+					value: "Use ◀️ Previous and ▶️ Next to browse. Use 🔄 Refresh on character and guild pages to see current progress.",
+				},
+			],
+		},
+	];
 }
 
 export function buildErrorReply(error: unknown): ReplyPayload {
@@ -112,7 +174,7 @@ function points(value: number): string {
 	return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
-function rowPages(title: string, rows: readonly string[], base: Pick<APIEmbed, "color" | "timestamp">): APIEmbed[] {
+function rowPages(title: string, rows: readonly string[], base: Pick<APIEmbed, "color" | "timestamp" | "description">): APIEmbed[] {
 	// Small raw chunks also leave room for Markdown escaping and Discord field limits.
 	const chunks: string[] = [];
 	let current = "";
@@ -151,51 +213,4 @@ function fitEmbed(payload: EmbedPayload): EmbedPayload {
 	if (payload.footer) result.footer = { text: fitText(payload.footer.text, 1800) };
 	result.fields = (payload.fields ?? []).slice(0, 25).map((field) => ({ ...field, name: fitText(field.name || "Info", 256), value: fitText(field.value || "—", 1024) }));
 	return result;
-}
-
-export function buildHelpPages(): EmbedPayload[] {
-	return [
-		{
-			color: 0x7e57c2,
-			title: "DiscordQuest — Your character",
-			description:
-				"Create a character and let it adventure automatically. " +
-				"Check back whenever you want to see its progress.",
-			fields: [
-				{
-					name: "/create",
-					value: "Choose your character's name, race, and class. Each server has its own character.",
-				},
-				{
-					name: "/character",
-					value: "View your stats, equipment, spells, inventory, and personal adventures.",
-				},
-			],
-		},
-		{
-			color: 0x3b927f,
-			title: "DiscordQuest — Your guild",
-			description:
-				"Your character automatically joins this server's guild. " +
-				"Members contribute toward shared quests and upgrade projects.",
-			fields: [
-				{
-					name: "/guild",
-					value: "View the guild's quest, contribution rate, projects, and members.",
-				},
-				{
-					name: "/upgrade",
-					value: "Start an available guild upgrade project. You must have a character in this server.",
-				},
-				{
-					name: "/help",
-					value: "Open this guide.",
-				},
-				{
-					name: "Page controls",
-					value: "Use ◀️ Previous and ▶️ Next to browse. Use 🔄 Refresh on character and guild pages to see current progress.",
-				},
-			],
-		},
-	];
 }

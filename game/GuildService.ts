@@ -1,5 +1,5 @@
 import type { PlayerKey } from "./CharacterService";
-import type { GuildSnapshot, GuildState } from "./GuildState";
+import type { GuildSnapshot, GuildState, GuildLeaderboardSnapshot } from "./GuildState";
 import type { CurrentGuildContext, ProgressionServiceApi } from "./ProgressionService";
 import { guildContributionRate, startGuildUpgrade, advanceGuild } from "./GuildProgression";
 import { GameError } from "./Error";
@@ -8,6 +8,7 @@ import { assertId } from "../storage/GameRepository";
 export interface GuildServiceApi {
 	ensureGuild(guildId: string, serverName: string): Promise<GuildState>;
 	getGuild(guildId: string): Promise<GuildSnapshot>;
+	getLeaderboard(guildId: string): Promise<GuildLeaderboardSnapshot>;
 	startUpgrade(player: PlayerKey, upgradeId: string): Promise<GuildSnapshot>;
 }
 
@@ -15,6 +16,7 @@ export function createGuildService(progression: ProgressionServiceApi): GuildSer
 	return {
 		ensureGuild: (guildId, serverName) => progression.ensureGuild(guildId, serverName),
 		getGuild: (guildId) => progression.withCurrentGuild(guildId, makeGuildSnapshot),
+		getLeaderboard: (guildId) => progression.withCurrentGuild(guildId, makeGuildLeaderboard),
 		async startUpgrade(player, upgradeId) {
 			assertId(player.userId);
 			return progression.withCurrentGuild(player.guildId, (context) => {
@@ -39,4 +41,16 @@ function makeGuildSnapshot(context: CurrentGuildContext): GuildSnapshot {
 		contributionPerHour: guildContributionRate(characters.map((record) => record.character), context.guild),
 		serverTimeMs: context.nowMs, pending: false,
 	};
+}
+
+function makeGuildLeaderboard(context: CurrentGuildContext): GuildLeaderboardSnapshot {
+	const snapshot = makeGuildSnapshot(context);
+	const sorted = snapshot.members.sort((a, b) => b.contribution - a.contribution
+		|| (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));
+	let rank = 0;
+	const entries = sorted.map((member, index) => {
+		if (index === 0 || member.contribution !== sorted[index - 1]!.contribution) rank = index + 1;
+		return { ...member, rank };
+	});
+	return { guild: snapshot.guild, entries, contributionPerHour: snapshot.contributionPerHour, serverTimeMs: snapshot.serverTimeMs };
 }

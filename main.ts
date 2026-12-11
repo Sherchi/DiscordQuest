@@ -56,7 +56,7 @@ export async function main(): Promise<void> {
 	if (values.help) {
 		console.log("Usage: npm start -- [--save-dir path]");
 		console.log("Default: saves/two-player-check. Runs the checks once, then exits.");
-		console.log("npm run bot — connect to Discord and register /create, /character, /guild, and /upgrade.");
+		console.log("npm run bot — connect to Discord and register /create, /character, /guild, /leaderboard, /upgrade, and /help.");
 		console.log("Bot configuration: DISCORD_TOKEN; optional DISCORDQUEST_SAVE_DIR.");
 		return;
 	}

@@ -20,6 +20,7 @@ function characterWithHighestStat(highest: number) {
 test("guild creation starts the first quest at the supplied simulation time", () => {
 	const guild = createGuildState("server", 1234, "Test Server");
 	assert.equal(guild.guildName, "Guild of Test Server");
+	assert.equal(guild.totalContributionEarned, 0);
 	assert.equal(guild.completedQuestCount, 0);
 	assert.equal(guild.lastSimulatedAtMs, 1234);
 	assert.ok(guild.activeQuest);
@@ -173,10 +174,12 @@ test("completion carries excess work, retains upgrade surplus, and generates que
 	assert.equal(guild.activeProject, null);
 	assert.equal(guild.upgrades[0]?.level, 1);
 	assert.equal(guild.upgradeCarry, 20);
+	assert.equal(guild.totalContributionEarned, 30);
 	guild.lastSimulatedAtMs = 1000;
 	startGuildUpgrade(guild, "workshop");
 	advanceGuild(guild, [], 0);
 	assert.equal(guild.activeProject!.progress, 20);
+	assert.equal(guild.totalContributionEarned, 30);
 	const other = createGuildState("server", 0, "Test");
 	for (const state of [guild, other]) {
 		state.completedQuestCount = 99;
@@ -186,4 +189,15 @@ test("completion carries excess work, retains upgrade surplus, and generates que
 	assert.equal(guild.completedQuestCount, 100);
 	assert.equal(guild.activeQuest!.definitionId, "generated-101");
 	assert.equal(guild.activeQuest!.name, other.activeQuest!.name);
+	assert.equal(guild.totalContributionEarned, 30);
+});
+
+test("invalid lifetime totals and overflowing work cannot overwrite guild progress", () => {
+	for (const total of [-1, NaN, Infinity, Number.MAX_VALUE]) {
+		const guild = createGuildState("server", 0, "Test");
+		guild.totalContributionEarned = total;
+		const before = structuredClone(guild);
+		assert.throws(() => advanceGuild(guild, [{ userId: "222", elapsedMs: 1, contributionPoints: Number.MAX_VALUE }], 1), RangeError);
+		assert.deepEqual(guild, before);
+	}
 });
