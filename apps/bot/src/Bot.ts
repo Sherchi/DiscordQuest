@@ -7,6 +7,7 @@ import {
 	type Guild,
 } from "discord.js";
 import type { BotConfig } from "../config";
+import { ConfigurationError } from "@discordquest/config";
 import type { CharacterServiceApi } from "@discordquest/game/CharacterService";
 import type { GuildServiceApi } from "@discordquest/game/GuildService";
 import { createPagination, type PaginationApi } from "./Pagination";
@@ -59,15 +60,21 @@ export async function startBot(
 	// Register this listener before logging in so the event cannot be missed.
 	const ready = new Promise<void>((resolve, reject) => {
 		client.once(Events.ClientReady, (readyClient) => {
+			if (config.applicationId && readyClient.application.id !== config.applicationId) {
+				reject(new ConfigurationError("Bot application does not match DEV_DISCORD_CLIENT_ID."));
+				return;
+			}
 			void onReady(readyClient, handle).then(resolve, reject);
 		});
 	});
 
+	const acceptsEvents = () => !handle.stopping &&
+		(!config.applicationId || client.application?.id === config.applicationId);
 	client.on(Events.InteractionCreate, (interaction) => {
-		if (!handle.stopping) track(onInteraction(interaction, handle), handle);
+		if (acceptsEvents()) track(onInteraction(interaction, handle), handle);
 	});
 	client.on(Events.GuildCreate, (guild) => {
-		if (!handle.stopping) track(onGuildCreate(guild, handle), handle);
+		if (acceptsEvents()) track(onGuildCreate(guild, handle), handle);
 	});
 
 	client.on(Events.Error, onClientError);

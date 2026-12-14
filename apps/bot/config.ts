@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
-
-export type Environment = Record<string, string | undefined>;
+import type { Environment } from "@discordquest/config";
 
 export interface BotConfig {
 	token: string;
+	applicationId?: string;
 }
 
 export interface AppConfig {
@@ -25,6 +25,3 @@ function requiredString(env: Environment, key: string): string {
 	if (!value) throw new Error(`Set ${key} in your local .env file first.`);
 	return value;
 }
-
-// 3. Deferred in the UML: positiveInteger, when scheduler settings are added.
-// 4. Deferred in the UML: optionalWebConfig, when the dashboard is added.

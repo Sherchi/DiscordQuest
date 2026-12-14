@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { startBot, stopBot, type BotHandle, type BotServices } from "./src/Bot";
 import { loadConfig } from "./config";
+import { ConfigurationError, developmentBot, developmentEnv } from "@discordquest/config";
 import { buildCommandDefinitions } from "./src/Commands";
 import { createGameRepository } from "@discordquest/game/storage/GameRepository";
 import { createProgressionService } from "@discordquest/game/ProgressionService";
@@ -49,6 +50,7 @@ export async function main(): Promise<void> {
 		options: {
 			bot: { type: "boolean", default: false },
 			dev: { type: "boolean", default: false },
+			preview: { type: "boolean", default: false },
 			"save-dir": { type: "string" },
 			help: { type: "boolean", default: false },
 		},
@@ -63,21 +65,20 @@ export async function main(): Promise<void> {
 		return;
 	}
 
+	if (values.preview) {
+		console.log("Offline bot preview:", buildCommandDefinitions().map(command => "/" + command.name).join(" "));
+		return;
+	}
 	if (!values.bot) {
 		await runTwoPlayerCheck(resolve(values["save-dir"] ?? "saves/two-player-check"));
 		return;
 	}
 
-	if (values.dev && !process.env.DEV_DISCORD_TOKEN?.trim()) {
-		const commands = buildCommandDefinitions().map(command => "/" + command.name);
-		console.log("Offline bot preview (DEV_DISCORD_TOKEN unset):", commands.join(" "));
-		return;
-	}
-	const config = loadConfig(values.dev ? {
-		DISCORD_TOKEN: process.env.DEV_DISCORD_TOKEN,
-		DISCORDQUEST_SAVE_DIR: "saves/development",
-	} : process.env);
-	const directory = values["save-dir"] ? resolve(values["save-dir"]) : config.savesDirectory;
+	const config = values.dev ? {
+		bot: developmentBot(developmentEnv()),
+		savesDirectory: resolve("saves/development"),
+	} : loadConfig(process.env);
+	const directory = !values.dev && values["save-dir"] ? resolve(values["save-dir"]) : config.savesDirectory;
 	const repository = createGameRepository(directory);
 	const progression = createProgressionService({ repository });
 	const services: BotServices = {
@@ -218,7 +219,9 @@ function identity(character: CharacterState) {
 }
 
 main().catch((error: unknown) => {
-	if (process.argv.includes("--bot")) {
+	if (error instanceof ConfigurationError) {
+		console.error("[FAIL]", error.message);
+	} else if (process.argv.includes("--bot")) {
 		// Configuration errors use a fixed message; never dump bot credentials or
 		// raw SDK request details into the startup log.
 		const message = !process.argv.includes("--dev") && !process.env.DISCORD_TOKEN?.trim()

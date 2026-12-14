@@ -3,9 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "tsx watch main.ts"
+    "predev": "tsx ../../packages/config/check.ts api",
+    "dev": "tsx watch main.ts --dev"
   },
   "dependencies": {
+    "@discordquest/config": "1.0.0",
     "@nestjs/common": "^11",
     "@nestjs/core": "^11",
     "@nestjs/platform-express": "^11",

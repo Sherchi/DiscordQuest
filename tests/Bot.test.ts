@@ -29,7 +29,7 @@ import { createGuildState } from "@discordquest/game/GuildProgression";
 import { makeSave, temporarySave } from "./helpers";
 
 test("development bot previews commands offline without a development token", () => {
-	const preview = spawnSync(process.execPath, ["--import", "tsx", "apps/bot/main.ts", "--bot", "--dev"], {
+	const preview = spawnSync(process.execPath, ["--import", "tsx", "apps/bot/main.ts", "--preview"], {
 		cwd: resolve(__dirname, ".."),
 		env: { ...process.env, DEV_DISCORD_TOKEN: "", DISCORD_TOKEN: "" },
 		encoding: "utf8", timeout: 10_000,
@@ -271,6 +271,14 @@ function mockDiscord(t: TestContext) {
 	});
 	return { state, errors };
 }
+
+test("a mismatched development application cannot register commands", async t => {
+	const { directory } = await temporarySave(t);
+	const { state } = mockDiscord(t);
+	await assert.rejects(startBot({ token: "unit-token", applicationId: "123" }, boundServices(directory)), /DEV_DISCORD_CLIENT_ID/);
+	assert.equal(state.registrations.length, 0);
+	assert.equal(state.destroyed.length, 1);
+});
 
 test("startBot waits for registration and only registers once per client", async t => {
 	const { directory } = await temporarySave(t);

@@ -32,13 +32,26 @@ Use Node.js 24.17 or newer. Run `npm ci` from the repository root to install all
 | Root command | What starts |
 | --- | --- |
 | `npm run dev` | All three development processes |
-| `npm run dev:bot` | Bot watcher with offline command preview by default |
+| `npm run dev:bot` | Connected development bot watcher |
+| `npm run preview:bot` | Offline command preview without credentials |
+| `npm run check:dev` | Validate development settings without starting services |
 | `npm run dev:api` | NestJS at [GET /api/health](http://127.0.0.1:3000/api/health) |
 | `npm run dev:web` | React development page at [localhost:5173](http://localhost:5173) |
 | `npm start` | Original two-player console check |
 | `npm run bot` | Live Discord bot using `DISCORD_TOKEN` from the root `.env` |
 
-For a connected development bot, set `DEV_DISCORD_TOKEN` in the root `.env.development` using a separate Discord application. Restart the watcher after changing this file. Development saves go to `saves/development`. Without that token the watcher previews the commands without connecting to Discord.
+### Development settings
+
+If the root `.env.development` is missing, copy [the example](.env.example) there. Keep this file private. Shell variables override file values. Restart watchers after editing it.
+
+1. Use a separate Discord application for development. Set `DEV_DISCORD_CLIENT_ID` to its application ID, `DEV_DISCORD_TOKEN` to its bot token and `DEV_DISCORD_CLIENT_SECRET` to its OAuth client secret. Register the example callback URL for this application.
+2. Use a local PostgreSQL database with a name ending in `_dev`. Set `DEV_DATABASE_URL` without query parameters. This stage validates the URL only. Database provisioning and migrations come later.
+3. Set `DEV_SESSION_SECRET` to a unique random value of at least 32 characters. Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+4. Run `npm run check:dev` before `npm run dev`. The check validates configuration without contacting Discord or PostgreSQL.
+
+The bot needs only the development token and application ID. It checks the connected application before registering commands and uses `saves/development`. The API needs all example settings except the bot token. The web app needs no credentials and proxies `/api` to NestJS. OAuth login is planned for issue #7.
+
+Production API settings use the same names without `DEV_`, an HTTPS callback and a separate database. Development never loads the live bot's `.env`. Matching development and production values are rejected when both are available in the same process. Keep secrets out of Vite variables.
 
 The apps live in `apps/bot`, `apps/api` and `apps/web`. Shared simulation code and the current repository live in `packages/game`. Run `npm run typecheck`, `npm test` and `npm run build -w @discordquest/web` from the root to verify changes.
 
