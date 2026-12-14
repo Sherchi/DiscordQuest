@@ -35,7 +35,7 @@ export function developmentBot(env: Environment) {
 	};
 }
 
-export function apiConfig(env: Environment, mode: "development" | "production") {
+export function databaseConnectionUrl(env: Environment, mode: "development" | "production") {
 	const dev = mode === "development";
 	const databaseUrl = setting(env, "DATABASE_URL", dev);
 	const db = URL.parse(databaseUrl);
@@ -48,6 +48,12 @@ export function apiConfig(env: Environment, mode: "development" | "production") 
 			? "DEV_DATABASE_URL must reference a local PostgreSQL database ending in _dev without query parameters."
 			: "Invalid production DATABASE_URL.");
 	}
+	return databaseUrl;
+}
+
+export function apiConfig(env: Environment, mode: "development" | "production") {
+	const dev = mode === "development";
+	const databaseUrl = databaseConnectionUrl(env, mode);
 	const sessionSecret = setting(env, "SESSION_SECRET", dev);
 	if (sessionSecret.length < 32) throw new ConfigurationError("Session secret must contain at least 32 characters.");
 	const redirectUri = setting(env, "DISCORD_REDIRECT_URI", dev);

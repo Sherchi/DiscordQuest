@@ -2,6 +2,8 @@
 
 ## Work one issue at a time
 
+Start each new issue or “continue” request on a fresh local branch from `main`. Preserve existing work and flag any missing prerequisites on `main` before proceeding.
+
 1. Read the selected issue, its dependencies and acceptance checks in [the roadmap](docs/roadmap.md). Review [requirements](docs/website.md), [domain terms](GLOSSARY.md) and relevant [decisions](docs/adr/).
 2. Inspect the working tree and preserve unrelated edits. Keep implementation local and scoped to the selected issue.
 3. Follow the existing strict TypeScript settings and module conventions. Keep Discord and HTTP concerns outside the simulation.
