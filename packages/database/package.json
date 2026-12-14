@@ -2,7 +2,10 @@
   "name": "@discordquest/database",
   "version": "1.0.0",
   "private": true,
-  "exports": "./schema.ts",
+  "exports": {
+    ".": "./schema.ts",
+    "./repository": "./repository.ts"
+  },
   "scripts": {
     "generate": "drizzle-kit generate",
     "migrate": "tsx migrate.ts"
