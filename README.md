@@ -45,7 +45,7 @@ Use Node.js 24.17 or newer. Run `npm ci` from the repository root to install all
 If the root `.env.development` is missing, copy [the example](.env.example) there. Keep this file private. Shell variables override file values. Restart watchers after editing it.
 
 1. Use a separate Discord application for development. Set `DEV_DISCORD_CLIENT_ID` to its application ID, `DEV_DISCORD_TOKEN` to its bot token and `DEV_DISCORD_CLIENT_SECRET` to its OAuth client secret. Register the example callback URL for this application.
-2. Use a local PostgreSQL database with a name ending in `_dev`. Set `DEV_DATABASE_URL` without query parameters. This stage validates the URL only. Database provisioning and migrations come later.
+2. Use a local PostgreSQL database with a name ending in `_dev`. Set `DEV_DATABASE_URL` without query parameters. Apply migrations separately as described below.
 3. Set `DEV_SESSION_SECRET` to a unique random value of at least 32 characters. Generate one with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
 4. Run `npm run check:dev` before `npm run dev`. The check validates configuration without contacting Discord or PostgreSQL.
 
@@ -54,6 +54,16 @@ The bot needs only the development token and application ID. It checks the conne
 Production API settings use the same names without `DEV_`, an HTTPS callback and a separate database. Development never loads the live bot's `.env`. Matching development and production values are rejected when both are available in the same process. Keep secrets out of Vite variables.
 
 The apps live in `apps/bot`, `apps/api` and `apps/web`. Shared simulation code and the current repository live in `packages/game`. Run `npm run typecheck`, `npm test` and `npm run build -w @discordquest/web` from the root to verify changes.
+
+### PostgreSQL development database
+
+Start a local PostgreSQL server and create an empty database such as `discordquest_dev` with a role that can create schemas and tables. Set `DEV_DATABASE_URL` in the root `.env.development` to that database. Database commands do not require Discord credentials.
+
+- Run `npm run db:migrate` from the root to apply pending SQL migrations. Repeating this command skips previously applied migrations.
+- After editing `packages/database/schema.ts`, run `npm run db:generate` and review the generated SQL and metadata in `packages/database/migrations`.
+- Run `npm test` to exercise the migrations in an isolated in-memory PostgreSQL instance. Tests require no running PostgreSQL service.
+
+The initial migration creates users, guilds, characters and sessions. Each character belongs to one user and one guild. The database computes character names and levels from the saved traits. The live bot continues using JSON files. Migrations never import or modify those files.
 
 ## Credits
 

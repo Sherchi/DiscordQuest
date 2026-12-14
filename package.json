@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
+    "db:generate": "npm run generate -w @discordquest/database",
+    "db:migrate": "npm run migrate -w @discordquest/database",
     "predev": "tsx packages/config/check.ts",
     "check:dev": "tsx packages/config/check.ts",
     "dev": "concurrently --kill-others-on-fail --names bot,api,web \"npm run dev:bot\" \"npm run dev:api\" \"npm run dev:web\"",

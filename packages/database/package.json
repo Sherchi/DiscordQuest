@@ -1,0 +1,21 @@
+{
+  "name": "@discordquest/database",
+  "version": "1.0.0",
+  "private": true,
+  "exports": "./schema.ts",
+  "scripts": {
+    "generate": "drizzle-kit generate",
+    "migrate": "tsx migrate.ts"
+  },
+  "dependencies": {
+    "@discordquest/config": "1.0.0",
+    "@discordquest/game": "1.0.0",
+    "drizzle-orm": "^0.45.1",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.6",
+    "drizzle-kit": "^0.31.8",
+    "@electric-sql/pglite": "^0.3.14"
+  }
+}
