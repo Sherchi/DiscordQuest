@@ -5,3 +5,4 @@ saves/
 .env.*
 !.env.example
 ./Keys.txt
+/.agents/skills/

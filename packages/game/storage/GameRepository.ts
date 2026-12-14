@@ -50,8 +50,7 @@ export function createGameRepository(directory: string): GameRepository {
 					},
 					loadCharacterFiles: () => loadCharacterFiles(directory, guildId),
 					async saveSnapshot(records) {
-						assertGuildRecords(records, guildId);
-						if (records.schemaVersion !== 2) throw new InvalidSaveError("Only version 2 guild snapshots can be saved.");
+						assertCurrentGuildRecords(records, guildId);
 						staged = structuredClone(records);
 					},
 				});
@@ -126,6 +125,11 @@ async function writeSnapshot(path: string, records: GuildRecords): Promise<void>
 	}
 }
 
+
+export function assertCurrentGuildRecords(value: unknown, guildId: string): asserts value is GuildRecords {
+	assertGuildRecords(value, guildId);
+	if (value.schemaVersion !== 2) throw new InvalidSaveError("Only version 2 guild snapshots can be saved.");
+}
 
 function assertGuildRecords(value: unknown, guildId: string): asserts value is StoredGuildRecords {
 	const fail = (): never => { throw new InvalidSaveError("Invalid guild snapshot; the saved file was left untouched."); };

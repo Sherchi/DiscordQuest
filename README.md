@@ -1,3 +1,7 @@
+# Preface
+
+This is mainly a project for me to derust my coding skills and to try out different tech that has been developed while I was doing my masters. A lot of talk about agents, workflows, etc. and I wanted to see how it was while still trying to code on my own as well.
+
 # DiscordQuest
 
 DiscordQuest is an idle RPG bot for Discord and a homage to [Progress Quest](https://progressquest.com/). Create a character, choose a race and class, and let the adventure take care of itself.
