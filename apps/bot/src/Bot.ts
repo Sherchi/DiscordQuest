@@ -7,8 +7,8 @@ import {
 	type Guild,
 } from "discord.js";
 import type { BotConfig } from "../config";
-import type { CharacterServiceApi } from "../game/CharacterService";
-import type { GuildServiceApi } from "../game/GuildService";
+import type { CharacterServiceApi } from "@discordquest/game/CharacterService";
+import type { GuildServiceApi } from "@discordquest/game/GuildService";
 import { createPagination, type PaginationApi } from "./Pagination";
 import {
 	buildCommandDefinitions,

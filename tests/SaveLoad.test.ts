@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
-import { advanceCharacter } from "../game/Progression";
-import { InvalidSaveError, loadCharacter, saveCharacter } from "../game/SaveLoad";
+import { advanceCharacter } from "@discordquest/game/Progression";
+import { InvalidSaveError, loadCharacter, saveCharacter } from "@discordquest/game/SaveLoad";
 import { makeSave, temporarySave } from "./helpers";
 
 test("missing files return null", async t => {

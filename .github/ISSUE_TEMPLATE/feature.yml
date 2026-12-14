@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest a new feature or an improvement to DiscordQuest.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to do?
+      description: Describe who would benefit and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How should it work?
+      description: Give an example of a command, interaction, or gameplay change.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: How might this affect existing characters or guilds?
+      description: Mention any effects on saved progress or game balance you anticipate.

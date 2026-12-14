@@ -14,19 +14,29 @@ import {
 	type Guild,
 	type ButtonInteraction,
 } from "discord.js";
-import { buildCommandDefinitions, handleAutocomplete, handleCommand, registerCommands, type CommandDefinition, handleButton } from "../bot/Commands";
-import { startBot, stopBot, type BotServices } from "../bot/Bot";
-import { loadConfig } from "../config";
-import { createPlayerCharacter, getPlayerCharacter } from "../game/CharacterService";
+import { buildCommandDefinitions, handleAutocomplete, handleCommand, registerCommands, type CommandDefinition, handleButton } from "../apps/bot/src/Commands";
+import { startBot, stopBot, type BotServices } from "../apps/bot/src/Bot";
+import { loadConfig } from "../apps/bot/config";
+import { createPlayerCharacter, getPlayerCharacter } from "@discordquest/game/CharacterService";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { buildCharacterEmbed, buildCharacterPages } from "../bot/Views";
-import { loadCharacter } from "../game/SaveLoad";
-import { createGameRepository } from "../storage/GameRepository";
-import { createProgressionService } from "../game/ProgressionService";
-import { createCharacterService } from "../game/CharacterService";
-import { createGuildService } from "../game/GuildService";
-import { createGuildState } from "../game/GuildProgression";
+import { buildCharacterEmbed, buildCharacterPages } from "../apps/bot/src/Views";
+import { loadCharacter } from "@discordquest/game/SaveLoad";
+import { createGameRepository } from "@discordquest/game/storage/GameRepository";
+import { createProgressionService } from "@discordquest/game/ProgressionService";
+import { createCharacterService } from "@discordquest/game/CharacterService";
+import { createGuildService } from "@discordquest/game/GuildService";
+import { createGuildState } from "@discordquest/game/GuildProgression";
 import { makeSave, temporarySave } from "./helpers";
+
+test("development bot previews commands offline without a development token", () => {
+	const preview = spawnSync(process.execPath, ["--import", "tsx", "apps/bot/main.ts", "--bot", "--dev"], {
+		cwd: resolve(__dirname, ".."),
+		env: { ...process.env, DEV_DISCORD_TOKEN: "", DISCORD_TOKEN: "" },
+		encoding: "utf8", timeout: 10_000,
+	});
+	assert.equal(preview.status, 0, preview.stderr);
+	assert.match(preview.stdout, /Offline bot preview.*\/create.*\/guild/);
+});
 
 interface Reply {
 	content?: string;
@@ -208,12 +218,12 @@ test("bootstrap help and missing configuration exit before any Discord connectio
 	const env = { ...process.env };
 	delete env.DISCORD_TOKEN;
 	const cwd = resolve(__dirname, "..");
-	const help = spawnSync(process.execPath, ["--import", "tsx", "main.ts", "--bot", "--help"], {
+	const help = spawnSync(process.execPath, ["--import", "tsx", "apps/bot/main.ts", "--bot", "--help"], {
 		cwd, env, encoding: "utf8", timeout: 10_000,
 	});
 	assert.equal(help.status, 0, help.stderr);
 	assert.match(help.stdout, /npm run bot/);
-	const missing = spawnSync(process.execPath, ["--import", "tsx", "main.ts", "--bot"], {
+	const missing = spawnSync(process.execPath, ["--import", "tsx", "apps/bot/main.ts", "--bot"], {
 		cwd, env, encoding: "utf8", timeout: 10_000,
 	});
 	assert.notEqual(missing.status, 0);

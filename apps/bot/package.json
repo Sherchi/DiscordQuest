@@ -1,0 +1,9 @@
+{
+  "name": "@discordquest/bot",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "discord.js": "14.28.1",
+    "@discordquest/game": "1.0.0"
+  }
+}

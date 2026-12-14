@@ -2,8 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import type { CharacterSave } from "../game/CharacterState";
-import { createCharacter } from "../game/CreateCharacter";
+import type { CharacterSave } from "@discordquest/game/CharacterState";
+import { createCharacter } from "@discordquest/game/CreateCharacter";
 
 export function makeSave(seed = "test-character", now = Date.now()): CharacterSave {
 	const character = createCharacter({ name: "Saved Hero", race: "Land Squid", class: "Battle-Felon", seed });

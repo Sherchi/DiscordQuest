@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { advanceCharacter } from "../game/Progression";
+import { advanceCharacter } from "@discordquest/game/Progression";
 import { makeSave } from "./helpers";
 
 test("one large update matches many smaller updates", () => {

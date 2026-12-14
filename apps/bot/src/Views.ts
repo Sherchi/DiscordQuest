@@ -1,8 +1,8 @@
 import { escapeMarkdown, MessageFlags, type APIEmbed, type InteractionReplyOptions } from "discord.js";
-import type { CharacterState, ProgressState } from "../game/CharacterState";
-import type { GuildSnapshot, GuildLeaderboardSnapshot } from "../game/GuildState";
-import { GameError } from "../game/Error";
-import { getGuildUpgradeDefinition } from "../game/GuildUpgradeData";
+import type { CharacterState, ProgressState } from "@discordquest/game/CharacterState";
+import type { GuildSnapshot, GuildLeaderboardSnapshot } from "@discordquest/game/GuildState";
+import { GameError } from "@discordquest/game/Error";
+import { getGuildUpgradeDefinition } from "@discordquest/game/GuildUpgradeData";
 
 export type EmbedPayload = APIEmbed;
 export type ReplyPayload = InteractionReplyOptions;

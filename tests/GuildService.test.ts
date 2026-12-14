@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
-import { createGameRepository } from "../storage/GameRepository";
-import { createProgressionService } from "../game/ProgressionService";
-import { createCharacterService } from "../game/CharacterService";
-import { createGuildService } from "../game/GuildService";
-import { saveCharacter } from "../game/SaveLoad";
-import { GameError } from "../game/Error";
+import { createGameRepository } from "@discordquest/game/storage/GameRepository";
+import { createProgressionService } from "@discordquest/game/ProgressionService";
+import { createCharacterService } from "@discordquest/game/CharacterService";
+import { createGuildService } from "@discordquest/game/GuildService";
+import { saveCharacter } from "@discordquest/game/SaveLoad";
+import { GameError } from "@discordquest/game/Error";
 import { makeSave, temporarySave } from "./helpers";
 
 const input = { guildId: "111", userId: "222", name: "Darwin", race: "Land Squid", class: "Battle-Felon" };

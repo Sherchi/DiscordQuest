@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MessageFlags, type APIEmbed, type ButtonInteraction, type ChatInputCommandInteraction } from "discord.js";
-import { createPagination } from "../bot/Pagination";
-import { buildCharacterPages } from "../bot/Views";
-import { GameError } from "../game/Error";
+import { createPagination } from "../apps/bot/src/Pagination";
+import { buildCharacterPages } from "../apps/bot/src/Views";
+import { GameError } from "@discordquest/game/Error";
 import { makeSave } from "./helpers";
 
 interface Payload {

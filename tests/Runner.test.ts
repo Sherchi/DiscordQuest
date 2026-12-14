@@ -4,13 +4,13 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
-import type { CharacterSave } from "../game/CharacterState";
-import { advanceCharacter } from "../game/Progression";
-import { loadCharacter, saveCharacter } from "../game/SaveLoad";
+import type { CharacterSave } from "@discordquest/game/CharacterState";
+import { advanceCharacter } from "@discordquest/game/Progression";
+import { loadCharacter, saveCharacter } from "@discordquest/game/SaveLoad";
 import { makeSave, temporarySave } from "./helpers";
 
 function runCheck(directory: string) {
-	const result = spawnSync(process.execPath, ["--import", "tsx", "main.ts", "--save-dir", directory], {
+	const result = spawnSync(process.execPath, ["--import", "tsx", "apps/bot/main.ts", "--save-dir", directory], {
 		cwd: resolve(__dirname, ".."), encoding: "utf8", timeout: 20_000,
 	});
 	if (result.error) throw result.error;

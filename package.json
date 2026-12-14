@@ -2,13 +2,15 @@
   "name": "discord",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
   "scripts": {
-    "dev": "tsx watch main.ts",
-    "start": "node --import tsx main.ts",
-    "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts",
-    "bot": "node --env-file=.env --import tsx main.ts --bot"
+    "dev": "concurrently --kill-others-on-fail --names bot,api,web \"npm run dev:bot\" \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:bot": "node --watch --env-file-if-exists=.env.development --import tsx apps/bot/main.ts --bot --dev",
+    "dev:api": "npm run dev -w @discordquest/api",
+    "dev:web": "npm run dev -w @discordquest/web",
+    "start": "node --import tsx apps/bot/main.ts",
+    "bot": "node --env-file=.env --import tsx apps/bot/main.ts --bot",
+    "typecheck": "tsc --noEmit && tsc -p apps/web --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "keywords": [],
   "author": "",
@@ -22,12 +24,15 @@
     "jiti": "^2.7.0",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.74.0"
-  },
-  "dependencies": {
-    "discord.js": "14.28.1"
+    "typescript-eslint": "^8.74.0",
+    "concurrently": "^9.2.1"
   },
   "engines": {
     "node": ">=24.17.0"
-  }
+  },
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

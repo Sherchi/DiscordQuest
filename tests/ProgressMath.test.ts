@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advanceProgress, getProgressSummary } from "../game/ProgressMath";
+import { advanceProgress, getProgressSummary } from "@discordquest/game/ProgressMath";
 
 test("progress summaries report empty, partial, and complete work", () => {
 	assert.deepEqual(getProgressSummary(0, 100), {

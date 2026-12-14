@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { PrimeStat } from "../game/CharacterState";
+import type { PrimeStat } from "@discordquest/game/CharacterState";
 import {
 	createGuildState, contributionRate, guildContributionRate,
 	calculateContribution, purchaseGuildUpgrade, startGuildUpgrade, advanceGuild,
-} from "../game/GuildProgression";
-import { getQuestCost } from "../game/GuildQuestData";
-import { GameError } from "../game/Error";
+} from "@discordquest/game/GuildProgression";
+import { getQuestCost } from "@discordquest/game/GuildQuestData";
+import { GameError } from "@discordquest/game/Error";
 import { makeSave } from "./helpers";
 
 function characterWithHighestStat(highest: number) {

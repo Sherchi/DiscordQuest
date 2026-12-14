@@ -9,13 +9,13 @@ import {
 	type ButtonInteraction,
 	type RESTPostAPIChatInputApplicationCommandsJSONBody,
 } from "discord.js";
-import type { PlayerKey } from "../game/CharacterService";
-import { K } from "../game/GameData";
+import type { PlayerKey } from "@discordquest/game/CharacterService";
+import { K } from "@discordquest/game/GameData";
 import type { BotServices } from "./Bot";
 import { buildCharacterPages, buildGuildPages, buildLeaderboardPages, buildErrorReply, buildHelpPages } from "./Views";
 import { createPagination } from "./Pagination";
-import { GUILD_UPGRADES } from "../game/GuildUpgradeData";
-import { GameError } from "../game/Error";
+import { GUILD_UPGRADES } from "@discordquest/game/GuildUpgradeData";
+import { GameError } from "@discordquest/game/Error";
 
 export type CommandDefinition = RESTPostAPIChatInputApplicationCommandsJSONBody;
 type DiscordClient = Client;

@@ -2,21 +2,22 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { startBot, stopBot, type BotHandle, type BotServices } from "./bot/Bot";
+import { startBot, stopBot, type BotHandle, type BotServices } from "./src/Bot";
 import { loadConfig } from "./config";
-import { createGameRepository } from "./storage/GameRepository";
-import { createProgressionService } from "./game/ProgressionService";
-import { createGuildService } from "./game/GuildService";
+import { buildCommandDefinitions } from "./src/Commands";
+import { createGameRepository } from "@discordquest/game/storage/GameRepository";
+import { createProgressionService } from "@discordquest/game/ProgressionService";
+import { createGuildService } from "@discordquest/game/GuildService";
 import {
 	createPlayerCharacter,
 	createCharacterService,
 	getPlayerCharacter,
 	type CreatePlayerCharacterOptions,
 	type PlayerKey,
-} from "./game/CharacterService";
-import type { CharacterSave, CharacterState } from "./game/CharacterState";
-import { advanceCharacter } from "./game/Progression";
-import { loadCharacter } from "./game/SaveLoad";
+} from "@discordquest/game/CharacterService";
+import type { CharacterSave, CharacterState } from "@discordquest/game/CharacterState";
+import { advanceCharacter } from "@discordquest/game/Progression";
+import { loadCharacter } from "@discordquest/game/SaveLoad";
 
 interface AppHandles {
 	bot: BotHandle;
@@ -47,6 +48,7 @@ export async function main(): Promise<void> {
 	const { values } = parseArgs({
 		options: {
 			bot: { type: "boolean", default: false },
+			dev: { type: "boolean", default: false },
 			"save-dir": { type: "string" },
 			help: { type: "boolean", default: false },
 		},
@@ -66,7 +68,15 @@ export async function main(): Promise<void> {
 		return;
 	}
 
-	const config = loadConfig(process.env);
+	if (values.dev && !process.env.DEV_DISCORD_TOKEN?.trim()) {
+		const commands = buildCommandDefinitions().map(command => "/" + command.name);
+		console.log("Offline bot preview (DEV_DISCORD_TOKEN unset):", commands.join(" "));
+		return;
+	}
+	const config = loadConfig(values.dev ? {
+		DISCORD_TOKEN: process.env.DEV_DISCORD_TOKEN,
+		DISCORDQUEST_SAVE_DIR: "saves/development",
+	} : process.env);
 	const directory = values["save-dir"] ? resolve(values["save-dir"]) : config.savesDirectory;
 	const repository = createGameRepository(directory);
 	const progression = createProgressionService({ repository });
@@ -211,7 +221,7 @@ main().catch((error: unknown) => {
 	if (process.argv.includes("--bot")) {
 		// Configuration errors use a fixed message; never dump bot credentials or
 		// raw SDK request details into the startup log.
-		const message = !process.env.DISCORD_TOKEN?.trim()
+		const message = !process.argv.includes("--dev") && !process.env.DISCORD_TOKEN?.trim()
 			? "Set DISCORD_TOKEN in your local .env file first."
 			: "Bot startup failed. See the operational error above.";
 		console.error("[FAIL]", message);

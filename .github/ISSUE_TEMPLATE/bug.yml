@@ -1,0 +1,31 @@
+name: Bug report
+description: Report unexpected behavior in DiscordQuest.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Keep tokens, .env files, raw saves, and private Discord details out of reports.
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce this?
+      description: Include the commands or buttons you used and any relevant idle time.
+      placeholder: |
+        1. Run /guild
+        2. Open the projects page
+        3. Select Refresh
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include any error message after removing sensitive details.
+    validations:
+      required: true

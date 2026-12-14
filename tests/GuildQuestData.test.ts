@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { GK, getGuildQuestDefinition, getQuestCost } from "../game/GuildQuestData";
+import { GK, getGuildQuestDefinition, getQuestCost } from "@discordquest/game/GuildQuestData";
 
 test("the 100 existing names resolve to stable unique IDs in opening order", () => {
 	assert.equal(GK.Quests.length, 100);
