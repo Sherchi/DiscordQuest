@@ -4,10 +4,10 @@ import {
 	BadRequestException, Controller, ForbiddenException, Get, Header, HttpCode, Inject,
 	Param, Post, Query, Req, Res, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { and, eq, gt, lte } from "drizzle-orm";
+import { and, eq, gt, isNull, lte } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
-import { sessions, users } from "@discordquest/database";
+import { characters, guilds, sessions, users } from "@discordquest/database";
 import type { apiConfig } from "@discordquest/config";
 
 const duration = 30 * 86400;
@@ -65,6 +65,17 @@ export function createAccess<Q extends PgQueryResultHKT>(
 
 	return {
 		user, member,
+		async playerGuilds(req: IncomingMessage) {
+			const userId = await user(req);
+			const rows = await db.select({ id: guilds.guildId, name: guilds.guildName })
+				.from(characters).innerJoin(guilds, eq(characters.guildId, guilds.guildId))
+				.where(and(eq(characters.userId, userId), isNull(guilds.suspendedAt))).orderBy(guilds.guildId);
+			const visible = [];
+			for (const row of rows) {
+				if (await member(row.id, userId)) visible.push(row);
+			}
+			return visible;
+		},
 		async requireMember(req: IncomingMessage, guildId: string) {
 			const userId = await user(req);
 			if (!await member(guildId, userId)) throw new ForbiddenException();
@@ -149,5 +160,11 @@ export class AuthController {
 	async accessCheck(@Req() req: IncomingMessage, @Param("guildId") guildId: string) {
 		await this.access.requireMember(req, guildId);
 		return { guildId };
+	}
+
+	@Get("me/guilds")
+	@Header("Cache-Control", "no-store")
+	guilds(@Req() req: IncomingMessage) {
+		return this.access.playerGuilds(req);
 	}
 }

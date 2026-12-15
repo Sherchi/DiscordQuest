@@ -1,6 +1,9 @@
 import "reflect-metadata";
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Header, Req } from "@nestjs/common";
+import type { ProgressionServiceApi } from "@discordquest/game/ProgressionService";
+import { guildContributionRate } from "@discordquest/game/GuildProgression";
 import {
 	BadRequestException, Body, Controller, type ExecutionContext, ForbiddenException,
 	type ArgumentsHost, Catch, Get, Inject, Injectable, Module, Param, Post, Put, UnauthorizedException, UseFilters, UseGuards,
@@ -116,6 +119,39 @@ class BotController {
 	}
 }
 
+@Controller("api/guilds")
+@UseFilters(GameErrorFilter)
+class DashboardController {
+	constructor(
+		@Inject("ACCESS") private readonly access: Access,
+		@Inject("PROGRESSION") private readonly progression: ProgressionServiceApi,
+	) {}
+
+	@Get(":guildId/dashboard")
+	@Header("Cache-Control", "no-store")
+	async snapshot(@Req() req: IncomingMessage, @Param("guildId") guildId: string) {
+		const userId = await this.access.requireMember(req, guildId);
+		return this.progression.withCurrentGuild(guildId, ({ guild, characters, nowMs }) => {
+			const owner = characters[userId];
+			const c = owner?.character;
+			return {
+				asOf: nowMs,
+				guild: {
+					name: guild.guildName, level: guild.guildLevel, members: guild.guildMemberCount,
+					quest: guild.activeQuest, completed: guild.completedQuestCount,
+					total: guild.totalContributionEarned,
+					rate: guildContributionRate(Object.values(characters).map(row => row.character), guild),
+				},
+				character: c ? {
+					name: c.Traits.Name, race: c.Traits.Race, className: c.Traits.Class, level: c.Traits.Level,
+					experience: c.ExpBar, activity: c.kill, task: c.TaskBar, quest: c.Quests.at(-1) ?? null,
+					questProgress: c.QuestBar, contribution: owner.guildContributionTotal,
+				} : null,
+			};
+		});
+	}
+}
+
 @Module({})
 class AppModule {}
 
@@ -123,9 +159,10 @@ export function createApi(repository: GameRepository, token: string, access?: Ac
 	const progression = createProgressionService({ repository });
 	return NestFactory.create({
 		module: AppModule,
-		controllers: [HealthController, BotController, ...(access ? [AuthController] : [])],
+		controllers: [HealthController, BotController, ...(access ? [AuthController, DashboardController] : [])],
 		providers: [
 			{ provide: "ACCESS", useValue: access ?? null },
+			{ provide: "PROGRESSION", useValue: progression },
 			{ provide: "BOT_API_TOKEN", useValue: token },
 			{ provide: "GUILDS", useValue: createGuildService(progression) },
 			{ provide: "CHARACTERS", useValue: createCharacterService(progression) },
