@@ -27,6 +27,12 @@ import { createCharacterService } from "@discordquest/game/CharacterService";
 import { createGuildService } from "@discordquest/game/GuildService";
 import { createGuildState } from "@discordquest/game/GuildProgression";
 import { makeSave, temporarySave } from "./helpers";
+import { createApiServices } from "../apps/bot/src/GameApi";
+import { createApi } from "../apps/api/app";
+import { createPostgresGameRepository } from "@discordquest/database/repository";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
 
 test("development bot previews commands offline without a development token", () => {
 	const preview = spawnSync(process.execPath, ["--import", "tsx", "apps/bot/main.ts", "--preview"], {
@@ -271,6 +277,57 @@ function mockDiscord(t: TestContext) {
 	});
 	return { state, errors };
 }
+
+test("Discord commands use the API and retain character and project state after bot restart", async t => {
+	const dbClient = new PGlite();
+	const database = drizzle(dbClient);
+	await migrate(database, { migrationsFolder: resolve(__dirname, "../packages/database/migrations") });
+	const token = "c".repeat(64);
+	const api = await createApi(createPostgresGameRepository(database), token);
+	t.after(async () => {
+		await api.close();
+		await dbClient.close();
+	});
+	await api.listen(0, "127.0.0.1");
+	const origin = await api.getUrl();
+	const guildId = "123456789012345678";
+	const userId = "234567890123456789";
+	const { state } = mockDiscord(t);
+	state.initialGuilds.push({ id: guildId, name: "Test" });
+	const start = () => startBot({ token: "mock-discord" }, createApiServices(token, origin));
+	let bot = await start();
+	t.after(() => stopBot(bot));
+	async function run(name: string, options: Record<string, string> = {}) {
+		const request = command(name, options, guildId, userId);
+		await handleCommand(request.interaction, bot.services);
+		return request.messages.at(-1)!;
+	}
+	const hero = { name: "Mira", race: "Land Squid", class: "Battle-Felon" };
+	assert.match((await run("help")).embeds![0]!.title!, /Your character/);
+	assert.match((await run("character")).content!, /create/);
+	assert.match((await run("create", hero)).embeds![0]!.title!, /Mira/);
+	assert.match((await run("create", hero)).content!, /already have/);
+	const guild = await run("guild");
+	assert.match(JSON.stringify(guild.embeds), /No active project/);
+	assert.match(JSON.stringify((await run("upgrade", { name: "workshop" })).embeds), /Guild Workshop/);
+	assert.match((await run("upgrade", { name: "tavern" })).content!, /different project/);
+	const edits: Reply[] = [];
+	await handleButton({
+		customId: guild.components![0]!.toJSON().components[3]!.custom_id!,
+		guildId, user: { id: userId }, message: { id: "test-message" },
+		async deferUpdate() {},
+		async editReply(payload: Reply) { edits.push(payload); },
+	} as unknown as ButtonInteraction, bot.services);
+	assert.match(JSON.stringify(edits[0]?.embeds), /Guild Workshop/);
+	await stopBot(bot);
+	bot = await start();
+	assert.match((await run("character")).embeds![0]!.title!, /Mira/);
+	assert.match(JSON.stringify((await run("leaderboard")).embeds), /1\. Mira/);
+	assert.match(JSON.stringify((await run("guild")).embeds), /Guild Workshop/);
+	const rejected = command("character", {}, guildId, userId);
+	await handleCommand(rejected.interaction, createApiServices("d".repeat(64), origin));
+	assert.match(rejected.messages.at(-1)!.content!, /try again shortly/);
+});
 
 test("a mismatched development application cannot register commands", async t => {
 	const { directory } = await temporarySave(t);

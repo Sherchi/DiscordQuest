@@ -8,7 +8,7 @@ All writers of guild simulation state must use `withGuildTransaction`. Each tran
 
 The callback stages a validated copy of the snapshot. After the callback succeeds, the repository writes the guild, removes omitted characters from that guild and saves the remaining characters in batches. Member count comes from character rows. Lifetime contribution stays on the guild. Any failure aborts the transaction. Keep Discord and HTTP calls outside this callback to avoid holding the lock during network requests.
 
-This adapter starts with an empty character list for new guilds. It never reads or writes JSON save files. The existing bot uses its file repository until the API cutover.
+This adapter starts with an empty character list for new guilds. It never reads or writes JSON save files. The development bot and `npm run bot:api` use this adapter through NestJS. The existing `npm run bot` command retains its file repository.
 
 ## Tests
 

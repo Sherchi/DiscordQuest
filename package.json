@@ -15,6 +15,7 @@
     "dev:web": "npm run dev -w @discordquest/web",
     "start": "node --import tsx apps/bot/main.ts",
     "bot": "node --env-file=.env --import tsx apps/bot/main.ts --bot",
+    "bot:api": "node --env-file=.env --import tsx apps/bot/main.ts --bot --api",
     "typecheck": "tsc --noEmit && tsc -p apps/web --noEmit",
     "test": "node --import tsx --test tests/*.test.ts"
   },

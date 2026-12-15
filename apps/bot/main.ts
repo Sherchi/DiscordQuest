@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { startBot, stopBot, type BotHandle, type BotServices } from "./src/Bot";
 import { loadConfig } from "./config";
-import { ConfigurationError, developmentBot, developmentEnv } from "@discordquest/config";
+import { botApiToken, ConfigurationError, developmentBot, developmentEnv } from "@discordquest/config";
+import { createApiServices } from "./src/GameApi";
 import { buildCommandDefinitions } from "./src/Commands";
 import { createGameRepository } from "@discordquest/game/storage/GameRepository";
 import { createProgressionService } from "@discordquest/game/ProgressionService";
@@ -49,6 +50,7 @@ export async function main(): Promise<void> {
 	const { values } = parseArgs({
 		options: {
 			bot: { type: "boolean", default: false },
+			api: { type: "boolean", default: false },
 			dev: { type: "boolean", default: false },
 			preview: { type: "boolean", default: false },
 			"save-dir": { type: "string" },
@@ -62,6 +64,7 @@ export async function main(): Promise<void> {
 		console.log("Default: saves/two-player-check. Runs the checks once, then exits.");
 		console.log("npm run bot — connect to Discord and register /create, /character, /guild, /leaderboard, /upgrade, and /help.");
 		console.log("Bot configuration: DISCORD_TOKEN; optional DISCORDQUEST_SAVE_DIR.");
+		console.log("npm run bot:api — use the local NestJS API with DISCORD_TOKEN and BOT_API_TOKEN.");
 		return;
 	}
 
@@ -74,11 +77,20 @@ export async function main(): Promise<void> {
 		return;
 	}
 
-	const config = values.dev ? {
-		bot: developmentBot(developmentEnv()),
-		savesDirectory: resolve("saves/development"),
-	} : loadConfig(process.env);
-	const directory = !values.dev && values["save-dir"] ? resolve(values["save-dir"]) : config.savesDirectory;
+	if (values.dev || values.api) {
+		if (values["save-dir"]) throw new ConfigurationError("API mode does not use --save-dir.");
+		const env = values.dev ? developmentEnv() : process.env;
+		const config = values.dev ? developmentBot(env) : loadConfig(env).bot;
+		const token = botApiToken(env, values.dev ? "development" : "production");
+		const bot = await startBot(config, createApiServices(token));
+		installShutdownHooks({ bot, stopping: false, stopPromise: null });
+		console.log("Using the local game API. Press Ctrl+C to stop.");
+		return;
+	}
+
+	// Keep the existing live command on its file repository until the explicit cutover.
+	const config = loadConfig(process.env);
+	const directory = values["save-dir"] ? resolve(values["save-dir"]) : config.savesDirectory;
 	const repository = createGameRepository(directory);
 	const progression = createProgressionService({ repository });
 	const services: BotServices = {
