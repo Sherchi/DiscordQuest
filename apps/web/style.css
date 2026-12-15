@@ -19,6 +19,12 @@ section, footer {
 	overflow-wrap: anywhere;
 }
 .guild { --accent: #17654d; }
+.stats li { padding: 7px 2px; background: #e6effa; border-radius: 7px; text-align: center; font-size: 12px; }
+.stats strong { display: block; font-size: 17px; }
+.rows li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #c6d6e3; }
+.rows strong { text-align: right; }
+.rows, details, .estimate { font-size: 14px; margin-block: 10px; }
+summary { cursor: pointer; color: var(--accent); }
 h2, h4 { color: var(--accent); font-size: 12px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 7px; }
 h3 { font-size: 26px; letter-spacing: -.03em; font-weight: 700; }
 h4 { margin-top: 22px; }

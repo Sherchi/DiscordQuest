@@ -1,14 +1,30 @@
 import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
 import { GameError } from "@discordquest/game/Error";
 import type { CurrentGuildContext, ProgressionServiceApi } from "@discordquest/game/ProgressionService";
-import { guildContributionRate } from "@discordquest/game/GuildProgression";
+import { contributionRate } from "@discordquest/game/GuildProgression";
+import { makeGuildLeaderboard } from "@discordquest/game/GuildService";
+import { getGuildUpgradeDefinition } from "@discordquest/game/GuildUpgradeData";
 
-export function dashboards({ guild, characters, nowMs }: CurrentGuildContext, users: Set<string>) {
+function upgradeName(id: string) {
+	return getGuildUpgradeDefinition(id)?.name ?? id;
+}
+
+export function dashboards(context: CurrentGuildContext, users: Set<string>) {
+	const { guild, characters, nowMs } = context;
+	const { entries, contributionPerHour: rate } = makeGuildLeaderboard(context);
+	const total = entries.reduce((sum, row) => sum + row.contribution, 0);
+	const ranks = new Map(entries.map(row => [row.userId, row.rank]));
+	const project = guild.activeProject;
 	const shared = {
 		name: guild.guildName, level: guild.guildLevel, members: guild.guildMemberCount,
 		quest: guild.activeQuest, completed: guild.completedQuestCount,
 		total: guild.totalContributionEarned,
-		rate: guildContributionRate(Object.values(characters).map(row => row.character), guild),
+		rate,
+		rankings: entries.map(({ userId, ...summary }) => summary),
+		project: project && { name: upgradeName(project.upgradeId), level: project.targetLevel,
+			progress: project.progress, target: project.target },
+		surplus: guild.upgradeCarry,
+		upgrades: guild.upgrades.map(row => ({ name: upgradeName(row.upgradeId), level: row.level })),
 	};
 	return new Map(Array.from(users, id => {
 		const owner = characters[id];
@@ -19,6 +35,15 @@ export function dashboards({ guild, characters, nowMs }: CurrentGuildContext, us
 				name: c.Traits.Name, race: c.Traits.Race, className: c.Traits.Class, level: c.Traits.Level,
 				experience: c.ExpBar, activity: c.kill, task: c.TaskBar, quest: c.Quests.at(-1) ?? null,
 				questProgress: c.QuestBar, contribution: owner.guildContributionTotal,
+				rate: contributionRate(c, guild), rank: ranks.get(id)!,
+				share: total > 0 ? 100 * owner.guildContributionTotal / total : 0,
+				stats: Object.fromEntries((["STR", "CON", "DEX", "INT", "WIS", "CHA", "HP Max", "MP Max"] as const)
+					.map(key => [key, c.Stats[key]])),
+				equipment: Object.entries(c.Equips).filter(([, item]) => item),
+				spells: c.Spells, load: c.EncumBar,
+				gold: c.Inventory.find(([name]) => name === "Gold")?.[1] ?? 0,
+				inventory: c.Inventory.filter(([name]) => name !== "Gold"),
+				story: c.bestplot, storyProgress: c.PlotBar, completedQuests: c.Quests.slice(0, -1),
 			} : null,
 		}] as const;
 	}));

@@ -95,6 +95,8 @@ If you signed in before server selection was added, choose **Connect Discord ser
 
 The selected dashboard updates automatically every two seconds by default. Refresh reconnects the live stream. The task bar animates between updates and respects reduced motion preferences. The API checks membership and returns only your character details alongside shared guild progress. When everyone closes a guild dashboard, its timer stops. The next visit or Discord command catches up elapsed progress.
 
+Your character panel includes attributes, equipment, spells, inventory, story and quest history. Server members see the same public ranking details as in Discord, including character name, level, race, class and contribution. Your impact percentage uses the sum of current members’ contributions and shows 0% until someone earns points. Guild lifetime totals include former members. Quest estimates use the current hourly output.
+
 Run `npm run test:browser -w @discordquest/web` for desktop and mobile Playwright checks with simulated API responses. It uses Edge on Windows and Chrome elsewhere. Set `CHROME_CHANNEL` to override the browser.
 
 ## Credits

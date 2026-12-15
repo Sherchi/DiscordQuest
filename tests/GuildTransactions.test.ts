@@ -15,7 +15,7 @@ import { createGuildService } from "@discordquest/game/GuildService";
 import { calculateContribution, contributionRate } from "@discordquest/game/GuildProgression";
 import { createProgressionService } from "@discordquest/game/ProgressionService";
 import type { GameRepository } from "@discordquest/game/storage/GameRepository";
-import { LiveDashboards } from "../apps/api/dashboard";
+import { dashboards, LiveDashboards } from "../apps/api/dashboard";
 
 const migrationsFolder = join(__dirname, "../packages/database/migrations");
 
@@ -68,6 +68,19 @@ test("guild transactions preserve progress across independent callers", async t 
 		assert.equal(attempts.filter(r => r.status === "fulfilled").length, 1);
 		const failed = attempts.find(r => r.status === "rejected");
 		assert.equal(failed?.reason.code, "CHARACTER_EXISTS");
+	});
+
+	await t.test("impact excludes departed totals and handles zero current contributions", async () => {
+		const snapshot = (await read())!;
+		const current = () => dashboards({ ...snapshot, nowMs: now }, new Set([player.userId])).get(player.userId)!;
+		snapshot.guild.totalContributionEarned = 500;
+		assert.equal(current().character?.share, 0);
+		snapshot.characters[player.userId]!.guildContributionTotal = 25;
+		assert.equal(current().character?.share, 100);
+		assert.equal(current().character?.rank, 1);
+		delete snapshot.characters[player.userId];
+		assert.deepEqual(current().guild.rankings, []);
+		assert.equal(current().character, null);
 	});
 
 	await t.test("simultaneous bot and dashboard reads settle the same interval once", async () => {

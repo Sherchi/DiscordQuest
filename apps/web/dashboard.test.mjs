@@ -40,8 +40,15 @@ test("sign in, view progress, refresh and sign out on desktop and mobile", async
 			const snapshot = {
 				asOf: Date.now(), intervalMs: 2000,
 				character: visitor ? null : { name: "Mira", race: "Elf", className: "Mage", level: 4, contribution: 8,
+					stats: { STR: 9, "HP Max": 60 }, equipment: [["Helm", "Blue cap"]], spells: [["Mist", "II"]],
+					inventory: [["Pear", 2]], load: bar, gold: 75, story: "The crossing", storyProgress: bar,
+					completedQuests: ["Find a pearl"], rate: 2, rank: 2, share: 25,
 					experience: bar, task: { position: 0, max: 10000 }, activity: "Returning home", quest: "Find a map", questProgress: bar },
-				guild: { name: visitor ? "Guild of Explorers" : "Guild of Adventurers", level: 3, members: 5, completed: 4, rate: 8,
+				guild: { name: visitor ? "Guild of Explorers" : "Guild of Adventurers", level: 3, members: visitor ? 0 : 2, completed: 4, rate: visitor ? 0 : 8,
+					rankings: visitor ? [] : ["Rae", "Mira"].map((userName, i) => ({
+						userName, userLevel: 4, userRace: "Elf", userClass: "Mage", rank: i + 1, contribution: i ? 8 : 24,
+					})), upgrades: [{ name: "Workshop", level: 1 }], surplus: 0,
+					project: visitor ? null : { name: "Workshop", level: 2, progress: 20, target: 80 },
 					total: 44, quest: { name: "Search the tower", progress, target: 100 } },
 			};
 			return route.fulfill({ contentType: "text/event-stream", body: "retry: 500\ndata: " + JSON.stringify(snapshot) + "\n\n" });
@@ -52,12 +59,17 @@ test("sign in, view progress, refresh and sign out on desktop and mobile", async
 		assert.match(await page.getByRole("link", { name: /New realm/ }).getAttribute("href"), /guild_id=345678901234567890/);
 		await page.getByRole("button", { name: /Explorers/ }).click();
 		await page.getByText("/create").waitFor();
+		await page.getByText("No characters yet.").waitFor();
+		await page.getByText("Waiting for contributing characters").waitFor();
 		await page.getByText("Guild of Explorers").waitFor();
 		assert.equal(await page.getByRole("link", { name: /Open server/ }).getAttribute("href"), "https://discord.com/channels/234567890123456789");
 		await page.goto(server.resolvedUrls.local[0]);
 		await page.getByText("Guild of Explorers").waitFor();
 		await page.getByLabel("Server", { exact: true }).selectOption("123456789012345678");
-		await page.getByText("Mira").waitFor();
+		await page.getByRole("heading", { name: "Mira" }).waitFor();
+		for (const text of ["Blue cap", "Mist", "Pear", "The crossing", "25%", "#1 · Rae", "Workshop → rank 2", "8.75 hr"]) {
+			await page.getByText(text).filter({ visible: true }).first().waitFor();
+		}
 		await page.getByText("Search the tower").waitFor();
 		assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
 		await page.waitForFunction(() => document.querySelector('progress[aria-label="Task (ms)"]')?.value > 0);
