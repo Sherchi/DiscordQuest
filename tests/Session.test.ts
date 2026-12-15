@@ -62,9 +62,10 @@ test("Discord login, sessions and guild access", async t => {
 	const check = "guilds/" + guildId + "/access";
 	const cookie = await login(player);
 	assert.deepEqual(await (await get("me", cookie)).json(), { userId: player });
-	assert.equal((await get(check, cookie)).status, 200);
+	assert.equal((await get(check, cookie)).status, 403);
 	const bot = createApiServices("b".repeat(64), url);
 	await bot.guilds!.ensureGuild(guildId, "Adventurers");
+	assert.equal((await get(check, cookie)).status, 200);
 	await bot.characters.createPlayerCharacter({ guildId, userId: player, name: "Mira", race: "Land Squid", class: "Battle-Felon" });
 	const path = "guilds/" + guildId + "/dashboard";
 	assert.equal((await get(path, "")).status, 401);
@@ -132,6 +133,11 @@ test("Discord login, sessions and guild access", async t => {
 	release(Response.json({ code: 10007 }, { status: 404 }));
 	await scan;
 	assert.equal((await bot.characters.getPlayerCharacter({ guildId, userId: player }))?.Traits.Name, "Replacement");
+	await bot.suspendGuild!(guildId);
+	assert.equal((await get(path, cookie)).status, 403);
+	assert.equal((await get(check, cookie)).status, 403);
+	await bot.guilds!.ensureGuild(guildId, "Adventurers");
+	assert.equal((await get(path, cookie)).status, 200);
 	const logout = (site: string) => fetch(url + "/api/auth/logout", { method: "POST", headers: { cookie, origin: site } });
 	assert.equal((await logout("https://other.example")).status, 403);
 	assert.equal((await logout(origin)).status, 204);

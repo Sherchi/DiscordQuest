@@ -15,6 +15,7 @@ Paths below are relative to `/internal/bot/guilds/:guildId`. Use Discord IDs as 
 | Method | Relative path | Body | Result |
 | --- | --- | --- | --- |
 | PUT | Base path | `serverName` | Initialize once and return the guild state |
+| POST | `/suspend` | None | Pause after a confirmed bot removal. Duplicate notifications preserve the deadline |
 | GET | Base path | None | Current guild snapshot |
 | GET | `/leaderboard` | None | Ranked contribution snapshot |
 | POST | `/characters/:userId` | `name`, `race`, `class` | Created character under `character` |

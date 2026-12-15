@@ -25,6 +25,7 @@ type DiscordClient = Client;
 type DiscordInteraction = Interaction;
 
 export interface BotServices {
+	suspendGuild?(guildId: string): Promise<void>;
 	membership?: {
 		reconcile(): Promise<void>;
 		verify(guildId: string, userId: string): Promise<void>;
@@ -81,6 +82,10 @@ export async function startBot(
 	});
 	client.on(Events.GuildCreate, (guild) => {
 		if (acceptsEvents()) track(onGuildCreate(guild, handle), handle);
+	});
+	// discord.js emits GuildUnavailable separately for temporary outages.
+	client.on(Events.GuildDelete, guild => {
+		if (acceptsEvents() && services.suspendGuild) track(services.suspendGuild(guild.id), handle);
 	});
 	const membership = services.membership;
 	if (membership) {
@@ -141,6 +146,7 @@ async function onReady(client: DiscordClient, handle: BotHandle): Promise<void> 
 
 // 4. Private helper: onGuildCreate
 async function onGuildCreate(guild: Guild, handle: BotHandle): Promise<void> {
+	if (guild.available === false) return;
 	await handle.services.guilds?.ensureGuild(guild.id, guild.name);
 }
 
