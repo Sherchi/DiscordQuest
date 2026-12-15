@@ -93,9 +93,18 @@ class BotController {
 	}
 
 	@Put()
-	ensureGuild(@Param() params: unknown, @Body() body: unknown) {
+	async ensureGuild(@Param() params: unknown, @Body() body: unknown) {
 		const { guildId } = validate(guildParams, params);
-		return this.guilds.ensureGuild(guildId, validate(guildInput, body).serverName);
+		const { serverName } = validate(guildInput, body);
+		await this.access?.restore(guildId);
+		return this.guilds.ensureGuild(guildId, serverName);
+	}
+
+	@Post("suspend")
+	async suspend(@Param() params: unknown) {
+		if (!this.access) throw new ForbiddenException();
+		await this.access.suspend(validate(guildParams, params).guildId);
+		return { suspended: true };
 	}
 
 	@Post("characters/:userId")

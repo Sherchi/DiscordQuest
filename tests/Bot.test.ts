@@ -336,14 +336,17 @@ test("gateway removals request membership verification and startup requests a sc
 	const calls: string[] = [];
 	const bot = await startBot({ token: "mock-discord" }, {
 		...boundServices(directory),
+		async suspendGuild(id) { calls.push("suspend " + id); },
 		membership: {
 			async reconcile() { calls.push("scan"); },
 			async verify(guildId, userId) { calls.push(guildId + "/" + userId); },
 		},
 	});
 	bot.client.emit(Events.GuildMemberRemove, { guild: { id: "111" }, id: "222" } as PartialGuildMember);
+	bot.client.emit(Events.GuildUnavailable, { id: "333" } as Guild);
+	bot.client.emit(Events.GuildDelete, { id: "444" } as Guild);
 	await stopBot(bot);
-	assert.deepEqual(calls, ["scan", "111/222"]);
+	assert.deepEqual(calls, ["scan", "111/222", "suspend 444"]);
 });
 
 test("a mismatched development application cannot register commands", async t => {

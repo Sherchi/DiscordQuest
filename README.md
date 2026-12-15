@@ -81,6 +81,12 @@ Enable **Server Members Intent** under **Bot → Privileged Gateway Intents** in
 
 The API checks Discord on departure notifications, at startup, after bot startup and every 15 minutes. A confirmed exit permanently removes only the character for that server. Earned guild totals stay intact. A returning player starts again with `/create`. Failed checks are retried on a later scan.
 
+### Guild suspension
+
+When Discord reports that the API-backed bot left a server, the guild pauses for 30 days. Temporary unavailability does not start that clock. The dashboard and simulation remain blocked until a return. Reinviting the bot before the deadline restores eligible characters and excludes the pause from their elapsed time. A failed membership lookup leaves the guild paused until initialization is retried.
+
+At 30 days the guild expires. The API purges expired guilds and their characters during reconciliation or before initializing a returning guild. Other servers and user accounts remain intact.
+
 ### Character and guild dashboard
 
 After signing in at `http://localhost:5173`, the dashboard opens the first accessible guild with a character. A current member can open `/?guild=SERVER_ID` directly, including before creating a character. Refresh requests a fresh snapshot. The dashboard endpoint gets the player ID from the session and returns only that player's details alongside shared guild progress.

@@ -53,12 +53,12 @@ export function createAccess<Q extends PgQueryResultHKT>(
 		return session.userId;
 	}
 
-	const { member, reconcile } = createMembership(db, path => call(path, {
+	const { member, reconcile, suspend, restore } = createMembership(db, path => call(path, {
 		headers: { authorization: "Bot " + discord.botToken },
-	}));
+	}), now);
 
 	return {
-		user, member, reconcile,
+		user, member, reconcile, suspend, restore,
 		async playerGuilds(req: IncomingMessage) {
 			const userId = await user(req);
 			const rows = await db.select({ id: guilds.guildId, name: guilds.guildName })

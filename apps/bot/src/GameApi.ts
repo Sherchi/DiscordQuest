@@ -34,6 +34,7 @@ export function createApiServices(token: string, origin = "http://127.0.0.1:3000
 	}
 
 	return {
+		async suspendGuild(guildId) { await request(guildPath(guildId) + "/suspend", "POST"); },
 		membership: {
 			async reconcile() { await request("/internal/bot/membership/reconcile", "POST"); },
 			async verify(guildId, userId) {
