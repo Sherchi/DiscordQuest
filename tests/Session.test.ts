@@ -30,6 +30,17 @@ test("Discord login, sessions and guild access", async t => {
 		if (String(url).endsWith("/users/@me")) {
 			return Response.json({ id: headers.get("authorization")?.slice(7) });
 		}
+		if (String(url).endsWith("/users/@me/guilds?limit=200")) {
+			assert.match(headers.get("authorization")!, /^Bearer /);
+			return Response.json([
+				{ id: guildId, name: "Adventurers", permissions: "32" },
+				{ id: "444444444444444444", name: "Second server", permissions: "0" },
+				{ id: "555555555555555555", name: "Manageable", permissions: "32" },
+				{ id: "666666666666666666", name: "Member only", permissions: "0" },
+				{ id: "777777777777777777", name: "Owner", owner: true },
+				{ id: "888888888888888888", name: "Admin", permissions: "8" },
+			]);
+		}
 		assert.equal(headers.get("authorization"), "Bot test-bot");
 		const id = String(url).split("/").pop();
 		if (String(url).includes("/guilds/444444444444444444/")) return Response.json({ user: { id } });
@@ -48,7 +59,7 @@ test("Discord login, sessions and guild access", async t => {
 	async function login(id: string) {
 		const start = await fetch(url + "/api/auth/discord", { redirect: "manual" });
 		const params = new URL(start.headers.get("location")!).searchParams;
-		assert.equal(params.get("scope"), "identify");
+		assert.equal(params.get("scope"), "identify guilds");
 		const cookie = start.headers.getSetCookie()[0]!.split(";")[0]!;
 		const callback = url + "/api/auth/discord/callback?code=" + id + "&state=" + params.get("state");
 		assert.equal((await fetch(callback, { redirect: "manual" })).status, 400);
@@ -79,6 +90,17 @@ test("Discord login, sessions and guild access", async t => {
 	assert.doesNotMatch(JSON.stringify(guest), /Mira/);
 	const otherGuild = "444444444444444444";
 	await bot.guilds!.ensureGuild(otherGuild, "Other server");
+	assert.equal((await get("me/servers", "")).status, 401);
+	const overview = await (await get("me/servers", cookie)).json() as {
+		servers: { id: string; character: unknown }[];
+		invites: { name: string; url: string }[];
+	};
+	assert.equal(overview.servers.length, 2);
+	assert.partialDeepStrictEqual(overview.servers[0], { id: guildId, character: { name: "Mira", level: 1 } });
+	assert.partialDeepStrictEqual(overview.servers[1], { id: otherGuild, character: null });
+	assert.deepEqual(overview.invites.map(invite => invite.name), ["Manageable", "Owner", "Admin"]);
+	assert.equal(new URL(overview.invites[0]!.url).searchParams.get("guild_id"), "555555555555555555");
+	assert.doesNotMatch(await (await get("me/servers", other)).text(), /Mira/);
 	const hero = { userId: player, name: "Second", race: "Land Squid", class: "Battle-Felon" };
 	await bot.characters.createPlayerCharacter({ ...hero, guildId: otherGuild });
 	for (const status of [0, 403, 429, 500]) {
@@ -134,6 +156,9 @@ test("Discord login, sessions and guild access", async t => {
 	await scan;
 	assert.equal((await bot.characters.getPlayerCharacter({ guildId, userId: player }))?.Traits.Name, "Replacement");
 	await bot.suspendGuild!(guildId);
+	const paused = await (await get("me/servers", cookie)).json() as typeof overview;
+	assert.deepEqual(paused.servers.map(row => row.id), [otherGuild]);
+	assert.equal(paused.invites[0]?.name, "Adventurers");
 	assert.equal((await get(path, cookie)).status, 403);
 	assert.equal((await get(check, cookie)).status, 403);
 	await bot.guilds!.ensureGuild(guildId, "Adventurers");

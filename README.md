@@ -89,7 +89,9 @@ At 30 days the guild expires. The API purges expired guilds and their characters
 
 ### Character and guild dashboard
 
-After signing in at `http://localhost:5173`, the dashboard opens the first accessible guild with a character. A current member can open `/?guild=SERVER_ID` directly, including before creating a character. Refresh requests a fresh snapshot. The dashboard endpoint gets the player ID from the session and returns only that player's details alongside shared guild progress.
+Sign in at `http://localhost:5173` and choose **All servers** to see your characters, find instructions for `/create` in Discord or invite the bot to a server you manage. The switcher remembers your selection in this browser for your account. Use `/?guild=all` for the overview or `/?guild=SERVER_ID` for a particular server.
+
+If you signed in before server selection was added, choose **Connect Discord servers** on the overview to grant Discord server list access. After joining a server or changing permissions, choose **Update server list via Discord**. Refresh reloads the selected dashboard. The API checks membership and returns only your character details alongside shared guild progress.
 
 Run `npm run test:browser -w @discordquest/web` for desktop and mobile Playwright checks with simulated API responses. It uses Edge on Windows and Chrome elsewhere. Set `CHROME_CHANNEL` to override the browser.
 
