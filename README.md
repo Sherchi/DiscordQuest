@@ -75,6 +75,12 @@ Start a local PostgreSQL server and create an empty database such as `discordque
 
 The initial migration creates users, guilds, characters and sessions. Each character belongs to one user and one guild. The database computes character names and levels from the saved traits. The live bot continues using JSON files. Migrations never import or modify those files.
 
+### Character and guild dashboard
+
+After signing in at `http://localhost:5173`, the dashboard opens the first accessible guild with a character. A current member can open `/?guild=SERVER_ID` directly, including before creating a character. Refresh requests a fresh snapshot. The dashboard endpoint gets the player ID from the session and returns only that player's details alongside shared guild progress.
+
+Run `npm run test:browser -w @discordquest/web` for desktop and mobile Playwright checks with simulated API responses. It uses Edge on Windows and Chrome elsewhere. Set `CHROME_CHANNEL` to override the browser.
+
 ## Credits
 
 Inspired by **Progress Quest**, created by **Eric Fredricksen**, and its original absurd approach to RPG progression. DiscordQuest brings that spirit to a shared Discord guild experience.

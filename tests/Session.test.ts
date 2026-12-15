@@ -7,6 +7,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { createPostgresGameRepository } from "@discordquest/database/repository";
 import { createApi } from "../apps/api/app";
 import { createAccess } from "../apps/api/auth";
+import { createApiServices } from "../apps/bot/src/GameApi";
 
 test("Discord login, sessions and guild access", async t => {
 	const client = new PGlite();
@@ -56,9 +57,24 @@ test("Discord login, sessions and guild access", async t => {
 	const cookie = await login(player);
 	assert.deepEqual(await (await get("me", cookie)).json(), { userId: player });
 	assert.equal((await get(check, cookie)).status, 200);
+	const bot = createApiServices("b".repeat(64), url);
+	await bot.guilds!.ensureGuild(guildId, "Adventurers");
+	await bot.characters.createPlayerCharacter({ guildId, userId: player, name: "Mira", race: "Land Squid", class: "Battle-Felon" });
+	const path = "guilds/" + guildId + "/dashboard";
+	assert.equal((await get(path, "")).status, 401);
+	assert.deepEqual(await (await get("me/guilds", cookie)).json(), [{ id: guildId, name: "Guild of Adventurers" }]);
+	const snapshot = await (await get(path, cookie)).json() as { guild: { quest: { name: string } } };
+	assert.partialDeepStrictEqual(snapshot, { character: { name: "Mira" }, guild: { members: 1 } });
+	assert.ok(snapshot.guild.quest.name);
+	const other = await login("333333333333333333");
+	const guest = await (await get(path + "?userId=" + player, other)).json();
+	assert.partialDeepStrictEqual(guest, { character: null, guild: { quest: { name: snapshot.guild.quest.name } } });
+	assert.doesNotMatch(JSON.stringify(guest), /Mira/);
 	membership = 503;
+	assert.equal((await get(path, cookie)).status, 503);
 	assert.equal((await get(check, cookie)).status, 503);
 	membership = 404;
+	assert.equal((await get(path, cookie)).status, 403);
 	assert.equal((await get(check, cookie)).status, 403);
 	assert.equal((await get("me", cookie)).status, 200);
 	const logout = (site: string) => fetch(url + "/api/auth/logout", { method: "POST", headers: { cookie, origin: site } });
