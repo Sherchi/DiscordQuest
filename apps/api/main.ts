@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { createPostgresGameRepository } from "@discordquest/database/repository";
 import { apiConfig, ConfigurationError, developmentEnv } from "@discordquest/config";
 import { createApi } from "./app";
+import { createAccess } from "./auth";
 
 async function bootstrap() {
 	const config = process.argv.includes("--dev")
@@ -11,7 +12,8 @@ async function bootstrap() {
 	const pool = new Pool({ connectionString: config.databaseUrl, connectionTimeoutMillis: 5000 });
 	pool.on("error", () => console.error("An idle PostgreSQL connection failed."));
 	try {
-		const app = await createApi(createPostgresGameRepository(drizzle(pool)), config.botApiToken);
+		const db = drizzle(pool);
+		const app = await createApi(createPostgresGameRepository(db), config.botApiToken, createAccess(db, config));
 		await app.listen(3000, "127.0.0.1");
 		const stop = () => {
 			process.off("SIGINT", stop);

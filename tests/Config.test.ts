@@ -33,7 +33,6 @@ test("apps select their own settings and never fall back to the other environmen
 	assert.throws(() => developmentBot(prod), /DEV_DISCORD_TOKEN/);
 	assert.throws(() => apiConfig(dev, "production"), /DATABASE_URL/);
 	for (const key of Object.keys(dev)) {
-		if (key === "DEV_DISCORD_TOKEN") continue;
 		assert.throws(() => apiConfig({ ...both, [key]: " " }, "development"), new RegExp(key));
 	}
 });

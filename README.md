@@ -55,7 +55,7 @@ If the root `.env.development` is missing, copy [the example](.env.example) ther
 4. Run the generator again for `DEV_BOT_API_TOKEN`. Use a separate 64-character hexadecimal value for this service credential. Keep it out of the web app.
 5. Run `npm run check:dev` before `npm run dev`. The check validates configuration without contacting Discord or PostgreSQL.
 
-The development bot needs `DEV_DISCORD_TOKEN`, `DEV_DISCORD_CLIENT_ID` and `DEV_BOT_API_TOKEN`. It checks the connected application before registering commands. The API needs all example settings except `DEV_DISCORD_TOKEN`. The web app needs no credentials and proxies `/api` to NestJS. OAuth login is planned for issue #7.
+The development bot needs `DEV_DISCORD_TOKEN`, `DEV_DISCORD_CLIENT_ID` and `DEV_BOT_API_TOKEN`. It checks the connected application before registering commands. The API needs all example settings, including the Discord bot token for live membership checks. The web app needs no credentials and proxies `/api` to NestJS. Open `http://localhost:5173/api/auth/discord` to sign in.
 
 Run migrations before starting the development bot. When running apps separately, start `npm run dev:api` first, then `npm run dev:bot`. Both use the same service token for requests to `http://127.0.0.1:3000`. Guild initialization, character operations, upgrades, leaderboards and refreshes go through NestJS. Help, autocomplete and navigation through previously loaded pages stay local.
 

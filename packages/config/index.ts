@@ -78,6 +78,7 @@ export function apiConfig(env: Environment, mode: "development" | "production") 
 	return {
 		databaseUrl, sessionSecret, botApiToken: botApiToken(env, mode),
 		discord: {
+			botToken: setting(env, "DISCORD_TOKEN", dev),
 			clientId: clientId(env, dev),
 			clientSecret,
 			redirectUri,
