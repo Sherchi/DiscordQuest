@@ -97,6 +97,8 @@ The selected dashboard updates automatically every two seconds by default. Refre
 
 Your character panel includes attributes, equipment, spells, inventory, story and quest history. Server members see the same public ranking details as in Discord, including character name, level, race, class and contribution. Your impact percentage uses the sum of current members’ contributions and shows 0% until someone earns points. Guild lifetime totals include former members. Quest estimates use the current hourly output.
 
+On desktop, scroll the character and guild panels independently. On phones, scroll down from your character to the guild. Use **Theme** and **Wallpaper** below the panels to mix Sky, Orchid or Midnight colors with Hills, Dusk or Aurora backgrounds. This browser remembers both choices across servers and reloads.
+
 Run `npm run test:browser -w @discordquest/web` for desktop and mobile Playwright checks with simulated API responses. It uses Edge on Windows and Chrome elsewhere. Set `CHROME_CHANNEL` to override the browser.
 
 ## Credits
