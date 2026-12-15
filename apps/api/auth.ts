@@ -9,6 +9,7 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { characters, guilds, sessions, users } from "@discordquest/database";
 import type { apiConfig } from "@discordquest/config";
+import { createMembership } from "./membership";
 
 const duration = 30 * 86400;
 const discordId = z.string().regex(/^[1-9]\d{16,19}$/);
@@ -52,19 +53,12 @@ export function createAccess<Q extends PgQueryResultHKT>(
 		return session.userId;
 	}
 
-	async function member(guildId: string, userId: string) {
-		if (!discordId.safeParse(guildId).success || !discordId.safeParse(userId).success) throw new BadRequestException();
-		const { status, data } = await call("/guilds/" + guildId + "/members/" + userId,
-			{ headers: { authorization: "Bot " + discord.botToken } });
-		if (status === 404 && z.object({ code: z.literal(10007) }).safeParse(data).success) return false;
-		if (status !== 200 || !z.object({ user: z.object({ id: z.literal(userId) }) }).safeParse(data).success) {
-			throw new ServiceUnavailableException();
-		}
-		return true;
-	}
+	const { member, reconcile } = createMembership(db, path => call(path, {
+		headers: { authorization: "Bot " + discord.botToken },
+	}));
 
 	return {
-		user, member,
+		user, member, reconcile,
 		async playerGuilds(req: IncomingMessage) {
 			const userId = await user(req);
 			const rows = await db.select({ id: guilds.guildId, name: guilds.guildName })

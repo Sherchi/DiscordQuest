@@ -3,6 +3,7 @@ import {
 	DiscordAPIError,
 	Events,
 	GatewayIntentBits,
+	Partials,
 	type Interaction,
 	type Guild,
 } from "discord.js";
@@ -24,6 +25,10 @@ type DiscordClient = Client;
 type DiscordInteraction = Interaction;
 
 export interface BotServices {
+	membership?: {
+		reconcile(): Promise<void>;
+		verify(guildId: string, userId: string): Promise<void>;
+	};
 	characters: CharacterServiceApi;
 	guilds?: GuildServiceApi;
 	pages?: PaginationApi;
@@ -43,7 +48,8 @@ export async function startBot(
 	services: BotServices,
 ): Promise<BotHandle> {
 	const client = new Client({
-		intents: [GatewayIntentBits.Guilds],
+		intents: services.membership ? [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers] : [GatewayIntentBits.Guilds],
+		partials: services.membership ? [Partials.GuildMember] : [],
 		allowedMentions: { parse: [] },
 	});
 
@@ -76,6 +82,14 @@ export async function startBot(
 	client.on(Events.GuildCreate, (guild) => {
 		if (acceptsEvents()) track(onGuildCreate(guild, handle), handle);
 	});
+	const membership = services.membership;
+	if (membership) {
+		client.on(Events.GuildMemberRemove, member => {
+			if (acceptsEvents() && member.id !== client.user?.id) {
+				track(membership.verify(member.guild.id, member.id), handle);
+			}
+		});
+	}
 
 	client.on(Events.Error, onClientError);
 
@@ -120,6 +134,7 @@ async function onReady(client: DiscordClient, handle: BotHandle): Promise<void> 
 	const definitions = buildCommandDefinitions();
 	await registerCommands(client, definitions);
 	for (const guild of client.guilds.cache.values()) await onGuildCreate(guild, handle);
+	if (handle.services.membership) track(handle.services.membership.reconcile(), handle);
 
 	console.log("Discord bot ready; command registration completed.");
 }

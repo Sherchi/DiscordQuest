@@ -75,6 +75,12 @@ Start a local PostgreSQL server and create an empty database such as `discordque
 
 The initial migration creates users, guilds, characters and sessions. Each character belongs to one user and one guild. The database computes character names and levels from the saved traits. The live bot continues using JSON files. Migrations never import or modify those files.
 
+### Server membership
+
+Enable **Server Members Intent** under **Bot → Privileged Gateway Intents** in the [Discord developer portal](https://discord.com/developers/applications) for each API-backed Discord application. Discord requires this intent for [member removal events](https://docs.discord.com/developers/events/gateway-events#guild-member-remove). The legacy JSON bot keeps its previous intents and save behavior.
+
+The API checks Discord on departure notifications, at startup, after bot startup and every 15 minutes. A confirmed exit permanently removes only the character for that server. Earned guild totals stay intact. A returning player starts again with `/create`. Failed checks are retried on a later scan.
+
 ### Character and guild dashboard
 
 After signing in at `http://localhost:5173`, the dashboard opens the first accessible guild with a character. A current member can open `/?guild=SERVER_ID` directly, including before creating a character. Refresh requests a fresh snapshot. The dashboard endpoint gets the player ID from the session and returns only that player's details alongside shared guild progress.

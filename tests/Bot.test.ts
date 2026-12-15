@@ -12,6 +12,7 @@ import {
 	type APIEmbed,
 	type ClientApplication,
 	type Guild,
+	type PartialGuildMember,
 	type ButtonInteraction,
 } from "discord.js";
 import { buildCommandDefinitions, handleAutocomplete, handleCommand, registerCommands, type CommandDefinition, handleButton } from "../apps/bot/src/Commands";
@@ -327,6 +328,22 @@ test("Discord commands use the API and retain character and project state after 
 	const rejected = command("character", {}, guildId, userId);
 	await handleCommand(rejected.interaction, createApiServices("d".repeat(64), origin));
 	assert.match(rejected.messages.at(-1)!.content!, /try again shortly/);
+});
+
+test("gateway removals request membership verification and startup requests a scan", async t => {
+	const { directory } = await temporarySave(t);
+	mockDiscord(t);
+	const calls: string[] = [];
+	const bot = await startBot({ token: "mock-discord" }, {
+		...boundServices(directory),
+		membership: {
+			async reconcile() { calls.push("scan"); },
+			async verify(guildId, userId) { calls.push(guildId + "/" + userId); },
+		},
+	});
+	bot.client.emit(Events.GuildMemberRemove, { guild: { id: "111" }, id: "222" } as PartialGuildMember);
+	await stopBot(bot);
+	assert.deepEqual(calls, ["scan", "111/222"]);
 });
 
 test("a mismatched development application cannot register commands", async t => {

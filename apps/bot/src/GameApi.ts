@@ -34,6 +34,12 @@ export function createApiServices(token: string, origin = "http://127.0.0.1:3000
 	}
 
 	return {
+		membership: {
+			async reconcile() { await request("/internal/bot/membership/reconcile", "POST"); },
+			async verify(guildId, userId) {
+				await request("/internal/bot/membership/" + encodeURIComponent(guildId) + "/" + encodeURIComponent(userId), "POST");
+			},
+		},
 		characters: {
 			async createPlayerCharacter({ guildId, userId, name, race, class: characterClass }) {
 				const result = await request<{ character: CharacterState }>(

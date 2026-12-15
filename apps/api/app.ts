@@ -81,9 +81,16 @@ class GameErrorFilter {
 @UseFilters(GameErrorFilter)
 class BotController {
 	constructor(
+		@Inject("ACCESS") private readonly access: Access | null,
 		@Inject("GUILDS") private readonly guilds: GuildServiceApi,
 		@Inject("CHARACTERS") private readonly characters: CharacterServiceApi,
 	) {}
+
+	private async currentPlayer(params: unknown) {
+		const player = validate(playerParams, params);
+		if (this.access && !await this.access.member(player.guildId, player.userId)) throw new ForbiddenException();
+		return player;
+	}
 
 	@Put()
 	ensureGuild(@Param() params: unknown, @Body() body: unknown) {
@@ -93,14 +100,14 @@ class BotController {
 
 	@Post("characters/:userId")
 	async createCharacter(@Param() params: unknown, @Body() body: unknown) {
-		const player = validate(playerParams, params);
+		const player = await this.currentPlayer(params);
 		const character = await this.characters.createPlayerCharacter({ ...player, ...validate(characterInput, body) });
 		return { character };
 	}
 
 	@Get("characters/:userId")
 	async getCharacter(@Param() params: unknown) {
-		return { character: await this.characters.getPlayerCharacter(validate(playerParams, params)) };
+		return { character: await this.characters.getPlayerCharacter(await this.currentPlayer(params)) };
 	}
 
 	@Get()
@@ -114,8 +121,26 @@ class BotController {
 	}
 
 	@Post("characters/:userId/upgrades")
-	startUpgrade(@Param() params: unknown, @Body() body: unknown) {
-		return this.guilds.startUpgrade(validate(playerParams, params), validate(upgradeInput, body).upgradeId);
+	async startUpgrade(@Param() params: unknown, @Body() body: unknown) {
+		return this.guilds.startUpgrade(await this.currentPlayer(params), validate(upgradeInput, body).upgradeId);
+	}
+}
+
+@Controller("internal/bot/membership")
+@UseGuards(BotGuard)
+class MembershipController {
+	constructor(@Inject("ACCESS") private readonly access: Access) {}
+
+	@Post(":guildId/:userId")
+	async verify(@Param() params: unknown) {
+		const { guildId, userId } = validate(playerParams, params);
+		return { member: await this.access.member(guildId, userId) };
+	}
+
+	@Post("reconcile")
+	reconcile() {
+		void this.access.reconcile().catch(() => console.warn("Membership scan deferred."));
+		return { scheduled: true };
 	}
 }
 
@@ -159,7 +184,7 @@ export function createApi(repository: GameRepository, token: string, access?: Ac
 	const progression = createProgressionService({ repository });
 	return NestFactory.create({
 		module: AppModule,
-		controllers: [HealthController, BotController, ...(access ? [AuthController, DashboardController] : [])],
+		controllers: [HealthController, BotController, ...(access ? [AuthController, DashboardController, MembershipController] : [])],
 		providers: [
 			{ provide: "ACCESS", useValue: access ?? null },
 			{ provide: "PROGRESSION", useValue: progression },
