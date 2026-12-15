@@ -40,7 +40,8 @@ test("sign in, view progress, refresh and sign out on desktop and mobile", async
 			const snapshot = {
 				asOf: Date.now(), intervalMs: 2000,
 				character: visitor ? null : { name: "Mira", race: "Elf", className: "Mage", level: 4, contribution: 8,
-					stats: { STR: 9, "HP Max": 60 }, equipment: [["Helm", "Blue cap"]], spells: [["Mist", "II"]],
+					stats: { STR: 9, CON: 11, DEX: 8, INT: 15, WIS: 12, CHA: 10, "HP Max": 60, "MP Max": 80 },
+					equipment: [["Helm", "Blue cap"]], spells: [["Mist", "II"]],
 					inventory: [["Pear", 2]], load: bar, gold: 75, story: "The crossing", storyProgress: bar,
 					completedQuests: ["Find a pearl"], rate: 2, rank: 2, share: 25,
 					experience: bar, task: { position: 0, max: 10000 }, activity: "Returning home", quest: "Find a map", questProgress: bar },
@@ -73,6 +74,32 @@ test("sign in, view progress, refresh and sign out on desktop and mobile", async
 		await page.getByText("Search the tower").waitFor();
 		assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
 		await page.waitForFunction(() => document.querySelector('progress[aria-label="Task (ms)"]')?.value > 0);
+		const layout = await page.evaluate(() => {
+			const [character, guild] = document.querySelectorAll(".panels section");
+			character.scrollTop = 50;
+			const independent = character.scrollTop === 50 && guild.scrollTop === 0;
+			character.scrollTop = 0;
+			guild.scrollTop = 50;
+			const bothScroll = independent && guild.scrollTop === 50 && character.scrollTop === 0;
+			guild.scrollTop = 0;
+			return {
+				bothScroll, stacked: guild.getBoundingClientRect().top >= character.getBoundingClientRect().bottom,
+				pageScroll: document.documentElement.scrollHeight > innerHeight,
+			};
+		});
+		assert.deepEqual(layout, { bothScroll: width >= 768, stacked: width < 768, pageScroll: width < 768 });
+		await page.getByLabel("Theme").selectOption("Orchid");
+		await page.getByLabel("Wallpaper").selectOption("Dusk");
+		assert.equal(await page.locator("main").getAttribute("data-theme"), "Orchid");
+		assert.equal(await page.locator("main").getAttribute("data-wallpaper"), "Dusk");
+		await page.getByLabel("Theme").selectOption("Midnight");
+		await page.getByLabel("Wallpaper").selectOption("Aurora");
+		await page.reload();
+		await page.getByRole("heading", { name: "Mira" }).waitFor();
+		assert.equal(await page.getByLabel("Theme").inputValue(), "Midnight");
+		assert.equal(await page.getByLabel("Wallpaper").inputValue(), "Aurora");
+		assert.equal(await page.locator("main").getAttribute("data-theme"), "Midnight");
+		assert.equal(await page.locator("main").getAttribute("data-wallpaper"), "Aurora");
 		progress = 40;
 		await page.getByText("40 / 100").waitFor();
 		progress = 50;

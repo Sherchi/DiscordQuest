@@ -97,8 +97,8 @@ function Panels({ data, guildId }: { data: Snapshot; guildId: string }) {
 	const { character: c, guild: g } = data;
 	const hours = g.quest && g.rate > 0 ? Math.max(0, g.quest.target - g.quest.progress) / g.rate : null;
 	return <div className="panels grid gap-5 md:grid-cols-2">
-		<section>
-			<h2>Your character</h2>
+		<section tabIndex={0} aria-labelledby="character-panel">
+			<h2 id="character-panel">Your character</h2>
 			{c ? <>
 				<h3>{c.name}</h3>
 				<p>Level {c.level} · {c.race} · {c.className}</p>
@@ -135,8 +135,8 @@ function Panels({ data, guildId }: { data: Snapshot; guildId: string }) {
 				<a href={"https://discord.com/channels/" + guildId} target="_blank" rel="noreferrer">Open server in Discord ↗</a>
 			</>}
 		</section>
-		<section className="guild">
-			<h2>Server guild</h2>
+		<section className="guild" tabIndex={0} aria-labelledby="guild-panel">
+			<h2 id="guild-panel">Server guild</h2>
 			<h3>{g.name}</h3>
 			<p>Level {g.level} · {g.members} {g.members === 1 ? "character" : "characters"}</p>
 			<hr />
@@ -176,7 +176,23 @@ function Panels({ data, guildId }: { data: Snapshot; guildId: string }) {
 	</div>;
 }
 
+function usePreference(key: string, choices: string[]) {
+	const [value, setValue] = useState(() => {
+		const saved = localStorage.getItem(key);
+		return choices.find(choice => choice === saved) ?? choices[0]!;
+	});
+	const control = <select value={value} onChange={event => {
+		setValue(event.target.value);
+		localStorage.setItem(key, event.target.value);
+	}}>
+		{choices.map(choice => <option key={choice}>{choice}</option>)}
+	</select>;
+	return [value, control] as const;
+}
+
 function App() {
+	const [theme, themeControl] = usePreference("dq.theme", ["Sky", "Orchid", "Midnight"]);
+	const [wallpaper, wallpaperControl] = usePreference("dq.wallpaper", ["Hills", "Dusk", "Aurora"]);
 	const [state, setState] = useState<"loading" | "in" | "out" | "error" | "overview" | "denied">("loading");
 	const [directory, setDirectory] = useState<Directory>();
 	const [selected, setSelected] = useState("");
@@ -253,7 +269,8 @@ function App() {
 			location.replace("/");
 		} catch { setState("error"); }
 	}
-	return <main className="mx-auto w-full max-w-5xl px-5 py-8 md:py-16">
+	return <main className="mx-auto w-full max-w-6xl px-4 py-6 md:px-7"
+		data-theme={theme} data-wallpaper={wallpaper}>
 		<header className="mb-6 flex flex-wrap items-center justify-between gap-3">
 			<h1><span aria-hidden="true">✦</span> DiscordQuest</h1>
 			{directory && state !== "out" && <>
@@ -269,8 +286,10 @@ function App() {
 		{state === "overview" && directory ? <Overview directory={directory} select={select} /> :
 		state === "in" && data ? <>
 			<Panels data={data} guildId={selected} />
-			<footer className="mt-5 flex items-center justify-between gap-3">
-				{reconnecting ? "Reconnecting…" : "Updated " + new Date(data.asOf).toLocaleTimeString()}
+			<footer className="mt-4 flex flex-wrap items-center gap-3">
+				<label>Theme {themeControl}</label>
+				<label>Wallpaper {wallpaperControl}</label>
+				<span className="status">{reconnecting ? "Reconnecting…" : "Updated " + new Date(data.asOf).toLocaleTimeString()}</span>
 				<button onClick={() => refresh(version + 1)}>↻ Refresh</button>
 			</footer>
 		</> : <section className="mx-auto max-w-md text-center">
