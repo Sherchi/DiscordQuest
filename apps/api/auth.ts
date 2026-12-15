@@ -4,7 +4,7 @@ import {
 	BadRequestException, Controller, ForbiddenException, Get, Header, HttpCode, Inject,
 	Param, Post, Query, Req, Res, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
-import { and, eq, gt, isNull, lte } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { characters, guilds, sessions, users } from "@discordquest/database";
@@ -13,6 +13,10 @@ import { createMembership } from "./membership";
 
 const duration = 30 * 86400;
 const discordId = z.string().regex(/^[1-9]\d{16,19}$/);
+const directory = z.array(z.object({
+	id: discordId, name: z.string().min(1), owner: z.boolean().optional(),
+	permissions: z.string().regex(/^\d+$/).default("0"),
+})).max(200);
 const nonce = () => randomBytes(32).toString("hex");
 const base = "https://discord.com/api/v10";
 type Settings = Pick<ReturnType<typeof apiConfig>, "sessionSecret" | "discord">;
@@ -43,14 +47,18 @@ export function createAccess<Q extends PgQueryResultHKT>(
 		}
 	}
 
-	async function user(req: IncomingMessage) {
+	async function currentSession(req: IncomingMessage) {
 		const token = cookie(req, "session");
 		if (!token) throw new UnauthorizedException();
 		const [session] = await db.select().from(sessions).where(and(
 			eq(sessions.tokenHash, hash(token)), gt(sessions.expiresAt, new Date(now())),
 		));
 		if (!session) throw new UnauthorizedException();
-		return session.userId;
+		return session;
+	}
+
+	async function user(req: IncomingMessage) {
+		return (await currentSession(req)).userId;
 	}
 
 	const { member, reconcile, suspend, restore } = createMembership(db, path => call(path, {
@@ -59,6 +67,42 @@ export function createAccess<Q extends PgQueryResultHKT>(
 
 	return {
 		user, member, reconcile, suspend, restore,
+		async servers(req: IncomingMessage) {
+			const { userId, servers } = await currentSession(req);
+			const names = new Map(servers?.map(server => [server.id, server.name]));
+			// Include characters created since sign-in and sessions predating guild consent.
+			const owned = await db.select({ id: characters.guildId }).from(characters).where(eq(characters.userId, userId));
+			const ids = [...new Set([...names.keys(), ...owned.map(row => row.id)])];
+			const installed = await db.select({ id: guilds.guildId, name: guilds.guildName }).from(guilds)
+				.where(and(inArray(guilds.guildId, ids), isNull(guilds.suspendedAt))).orderBy(guilds.guildId);
+			const active = new Set(installed.map(guild => guild.id));
+			const invites = (servers ?? []).filter(server => server.canInvite && !active.has(server.id))
+				.map(({ id, name }) => ({
+					id, name, url: "https://discord.com/oauth2/authorize?" + new URLSearchParams({
+						client_id: discord.clientId, scope: "bot applications.commands", permissions: "0",
+						guild_id: id, disable_guild_select: "true", integration_type: "0",
+					}),
+				}));
+			const visible = [];
+			let unavailable = false;
+			for (const guild of installed) {
+				try {
+					if (await member(guild.id, userId)) visible.push(guild);
+				} catch (error) {
+					if (!(error instanceof ServiceUnavailableException || error instanceof ForbiddenException)) throw error;
+					unavailable = true;
+				}
+			}
+			// A membership check can retire a departed player's old character.
+			const heroes = await db.select({ id: characters.guildId, name: characters.name, level: characters.level })
+				.from(characters).where(and(eq(characters.userId, userId), inArray(characters.guildId, visible.map(g => g.id))));
+			return {
+				userId, invites, unavailable, needsConsent: servers === null,
+				servers: visible.map(({ id, name }) => ({
+					id, name: names.get(id) ?? name, character: heroes.find(hero => hero.id === id) ?? null,
+				})),
+			};
+		},
 		async playerGuilds(req: IncomingMessage) {
 			const userId = await user(req);
 			const rows = await db.select({ id: guilds.guildId, name: guilds.guildName })
@@ -80,7 +124,7 @@ export function createAccess<Q extends PgQueryResultHKT>(
 			set(res, "state", hash(state), 600);
 			return "https://discord.com/oauth2/authorize?" + new URLSearchParams({
 				client_id: discord.clientId, redirect_uri: discord.redirectUri,
-				response_type: "code", scope: "identify", state,
+				response_type: "code", scope: "identify guilds", state,
 			});
 		},
 		async finish(req: IncomingMessage, res: ServerResponse, query: unknown) {
@@ -99,6 +143,15 @@ export function createAccess<Q extends PgQueryResultHKT>(
 			const identity = z.object({ id: discordId }).safeParse(profile.data);
 			if (profile.status !== 200 || !identity.success) throw new UnauthorizedException();
 			const userId = identity.data.id;
+			const response = await call("/users/@me/guilds?limit=200", {
+				headers: { authorization: "Bearer " + access.data.access_token },
+			});
+			const list = directory.safeParse(response.data);
+			if (response.status !== 200 || !list.success) throw new ServiceUnavailableException();
+			// Only keep discovery fields. Discord rechecks install permissions on invitation.
+			const servers = list.data.map(({ id, name, owner, permissions }) => ({
+				id, name, canInvite: owner === true || (BigInt(permissions) & 0x28n) !== 0n,
+			}));
 			const token = nonce();
 			const old = cookie(req, "session");
 			await db.transaction(async tx => {
@@ -106,7 +159,7 @@ export function createAccess<Q extends PgQueryResultHKT>(
 				await tx.delete(sessions).where(lte(sessions.expiresAt, new Date(now())));
 				if (old) await tx.delete(sessions).where(eq(sessions.tokenHash, hash(old)));
 				await tx.insert(sessions).values({
-					userId, tokenHash: hash(token), expiresAt: new Date(now() + duration * 1000),
+					userId, servers, tokenHash: hash(token), expiresAt: new Date(now() + duration * 1000),
 				});
 			});
 			set(res, "session", token, duration);
@@ -160,5 +213,11 @@ export class AuthController {
 	@Header("Cache-Control", "no-store")
 	guilds(@Req() req: IncomingMessage) {
 		return this.access.playerGuilds(req);
+	}
+
+	@Get("me/servers")
+	@Header("Cache-Control", "no-store")
+	servers(@Req() req: IncomingMessage) {
+		return this.access.servers(req);
 	}
 }

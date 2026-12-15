@@ -25,3 +25,9 @@ Paths below are relative to `/internal/bot/guilds/:guildId`. Use Discord IDs as 
 Initialize the guild first. Reads can advance the simulation. All routes share one progression service and use the PostgreSQL guild transaction lock. Repeating an active project selection preserves the project. Selecting another project returns 409.
 
 Validation failures return 400. Missing or invalid service credentials return 401. Browser requests with valid credentials return 403. Game errors carry a stable `code` field. The client can distinguish conflicts (409), permission failures (403), pending catch-up (503) and corrupt saves (500) without receiving database or exception details.
+
+## Browser server selection
+
+Run `npm run db:migrate` in development before using the server switcher. Discord login requests `identify guilds` and stores server IDs, names and invite eligibility in the session. Signing in again refreshes this list. Sessions created before the migration can still list existing characters.
+
+`GET /api/me/servers` uses the browser session to list available servers and the signed-in player's character summaries. The API verifies current membership before returning game data. Invite eligibility reflects permissions at sign-in.

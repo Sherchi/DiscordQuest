@@ -24,7 +24,45 @@ function Meter({ label, bar }: { label: string; bar: Bar }) {
 	</div>;
 }
 
-function Panels({ data }: { data: Snapshot }) {
+type Directory = {
+	userId: string;
+	servers: { id: string; name: string; character: { name: string; level: number } | null }[];
+	invites: { id: string; name: string; url: string }[];
+	unavailable: boolean;
+	needsConsent: boolean;
+};
+
+function Overview({ directory, select }: { directory: Directory; select: (id: string) => void }) {
+	const { servers, invites, unavailable, needsConsent } = directory;
+	return <div className="grid gap-5">
+		<section>
+			<h2>Adventure log</h2>
+			<h3>Your servers</h3>
+			{needsConsent && <p>Sign in again to see servers where you haven’t created a character yet.</p>}
+			{unavailable && <p>Discord couldn’t verify some servers. <a className="inline-link" href="?guild=all">Try again</a></p>}
+			{!servers.length && !unavailable && !needsConsent && <p>No shared servers yet. Invite DiscordQuest below or ask a server manager to add it.</p>}
+			<div className="server-list">
+				{servers.map(({ id, name, character }) => <button key={id} onClick={() => select(id)}>
+					<span className="badge" aria-hidden="true">{Array.from(name)[0]}</span>
+					<span><strong>{name}</strong>
+						<small>{character ? character.name + " · Level " + character.level : "View guild · No character yet"}</small>
+					</span>
+					<span aria-hidden="true">›</span>
+				</button>)}
+			</div>
+		</section>
+		<section className="guild">
+			<h2>Invite DiscordQuest</h2>
+			<p>{invites.length ? "Choose a server you manage to add the bot." : "No additional servers available to manage."}</p>
+			{invites.map(invite => <a key={invite.id} className="invite" target="_blank" rel="noreferrer" href={invite.url}>
+				<span>{invite.name}</span><span>Invite ↗</span>
+			</a>)}
+			<a className="inline-link" href="/api/auth/discord">{needsConsent ? "Connect Discord servers" : "Update server list via Discord"}</a>
+		</section>
+	</div>;
+}
+
+function Panels({ data, guildId }: { data: Snapshot; guildId: string }) {
 	const { character: c, guild: g } = data;
 	return <div className="grid gap-5 md:grid-cols-2">
 		<section>
@@ -40,7 +78,15 @@ function Panels({ data }: { data: Snapshot }) {
 				<h4>Personal quest</h4>
 				<p>{c.quest ?? "Waiting for the first quest"}</p>
 				{c.quest && <Meter label="Progress" bar={c.questProgress} />}
-			</> : <p>Use <code>/create</code> in this Discord server to start your adventure.</p>}
+			</> : <>
+				<h3>Join the adventure</h3>
+				<ol className="my-4 ml-5 list-decimal space-y-2">
+					<li>Open a channel in this server where DiscordQuest is available.</li>
+					<li>Type <code>/create</code> and choose a name, race and class.</li>
+					<li>Submit the command, then refresh this dashboard.</li>
+				</ol>
+				<a href={"https://discord.com/channels/" + guildId} target="_blank" rel="noreferrer">Open server in Discord ↗</a>
+			</>}
 		</section>
 		<section className="guild">
 			<h2>Server guild</h2>
@@ -61,22 +107,34 @@ function Panels({ data }: { data: Snapshot }) {
 }
 
 function App() {
-	const [state, setState] = useState<"loading" | "in" | "out" | "error" | "empty" | "denied">("loading");
+	const [state, setState] = useState<"loading" | "in" | "out" | "error" | "overview" | "denied">("loading");
+	const [directory, setDirectory] = useState<Directory>();
+	const [selected, setSelected] = useState("");
 	const [data, setData] = useState<Snapshot>();
 	const [version, refresh] = useState(0);
+	function select(id: string) {
+		if (!directory) return;
+		localStorage.setItem("dq.guild." + directory.userId, id);
+		history.replaceState(null, "", "?guild=" + encodeURIComponent(id));
+		setData(undefined);
+		setSelected(id);
+		setState("loading");
+		refresh(v => v + 1);
+	}
 	useEffect(() => {
 		const controller = new AbortController();
 		const options = { signal: controller.signal };
 		async function load() {
-			const selected = new URLSearchParams(location.search).get("guild");
-			let id = selected;
-			if (!id) {
-				const list = await fetch("/api/me/guilds", options);
-				if (list.status === 401) return setState("out");
-				if (!list.ok) throw new Error();
-				id = (await list.json())[0]?.id;
-				if (!id) return setState("empty");
-			}
+			const list = await fetch("/api/me/servers", options);
+			if (list.status === 401) return setState("out");
+			if (!list.ok) throw new Error();
+			const result: Directory = await list.json();
+			setDirectory(result);
+			const saved = localStorage.getItem("dq.guild." + result.userId);
+			const id = new URLSearchParams(location.search).get("guild") ??
+				(result.servers.find(server => server.id === saved)?.id ?? "all");
+			setSelected(id);
+			if (id === "all") return setState("overview");
 			if (!/^[1-9]\d{16,19}$/.test(id)) return setState("denied");
 			const response = await fetch("/api/guilds/" + id + "/dashboard", options);
 			if (response.status === 401) return setState("out");
@@ -96,12 +154,21 @@ function App() {
 		} catch { setState("error"); }
 	}
 	return <main className="mx-auto w-full max-w-5xl px-5 py-8 md:py-16">
-		<header className="mb-6 flex items-center justify-between gap-3">
+		<header className="mb-6 flex flex-wrap items-center justify-between gap-3">
 			<h1><span aria-hidden="true">✦</span> DiscordQuest</h1>
-			{["in", "empty", "denied"].includes(state) && <button onClick={logout}>Sign out</button>}
+			{directory && state !== "out" && <>
+				<select className="switcher" aria-label="Server" value={selected} onChange={e => select(e.target.value)}>
+					<option value="all">All servers</option>
+					{directory.servers.map(server => <option key={server.id} value={server.id}>{server.name}</option>)}
+					{selected !== "all" && !directory.servers.some(server => server.id === selected) &&
+						<option value={selected}>{data?.guild.name ?? "Selected server"}</option>}
+				</select>
+				<button onClick={logout}>Sign out</button>
+			</>}
 		</header>
-		{state === "in" && data ? <>
-			<Panels data={data} />
+		{state === "overview" && directory ? <Overview directory={directory} select={select} /> :
+		state === "in" && data ? <>
+			<Panels data={data} guildId={selected} />
 			<footer className="mt-5 flex items-center justify-between gap-3">
 				Updated {new Date(data.asOf).toLocaleTimeString()}
 				<button onClick={() => refresh(version + 1)}>↻ Refresh</button>
@@ -113,8 +180,7 @@ function App() {
 				<p>Check your character and your guild’s shared quest.</p>
 				<a href="/api/auth/discord">Sign in with Discord</a>
 			</>}
-			{state === "empty" && <p>Use <code>/create</code> in Discord to start your first character, then reload this page.</p>}
-			{state === "denied" && <p>You don’t have access to this guild. <a href="/">My dashboard</a></p>}
+			{state === "denied" && <p>You don’t have access to this guild. <a href="?guild=all">All servers</a></p>}
 			{state === "error" && <p>Couldn’t reach your adventure log. <a href="">Try again</a></p>}
 		</section>}
 	</main>;

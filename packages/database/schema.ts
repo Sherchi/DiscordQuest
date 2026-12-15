@@ -48,6 +48,8 @@ export const characters = pgTable("characters", {
 
 export const sessions = pgTable("sessions", {
 	tokenHash: text("token_hash").primaryKey(),
+	// Discovery only. Every game read still requires a current membership check.
+	servers: jsonb("servers").$type<{ id: string; name: string; canInvite: boolean }[]>(),
 	userId: text("user_id").notNull().references(() => users.userId, { onDelete: "cascade" }),
 	expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 }, t => [

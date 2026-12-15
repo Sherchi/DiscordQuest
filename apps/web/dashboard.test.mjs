@@ -25,23 +25,42 @@ test("sign in, view progress, refresh and sign out on desktop and mobile", async
 				return route.fulfill({ status: 204 });
 			}
 			if (!signedIn) return route.fulfill({ status: 401 });
-			if (path === "/api/me/guilds") return route.fulfill({ json: [{ id: "123456789012345678" }] });
+			if (path === "/api/me/servers") return route.fulfill({ json: {
+				userId: "test",
+				servers: [
+					{ id: "123456789012345678", name: "Adventurers", character: { name: "Mira", level: 4 } },
+					{ id: "234567890123456789", name: "Explorers", character: null },
+				],
+				invites: [{ id: "345678901234567890", name: "New realm", url: "https://discord.com/oauth2/authorize?guild_id=345678901234567890" }],
+			} });
+			const visitor = path.includes("234567890123456789");
 			return route.fulfill({ json: {
 				asOf: Date.now(),
-				character: { name: "Mira", race: "Elf", className: "Mage", level: 4, contribution: 8,
+				character: visitor ? null : { name: "Mira", race: "Elf", className: "Mage", level: 4, contribution: 8,
 					experience: bar, task: bar, activity: "Returning home", quest: "Find a map", questProgress: bar },
-				guild: { name: "Guild of Adventurers", level: 3, members: 5, completed: 4, rate: 8,
+				guild: { name: visitor ? "Guild of Explorers" : "Guild of Adventurers", level: 3, members: 5, completed: 4, rate: 8,
 					total: 44, quest: { name: "Search the tower", progress, target: 100 } },
 			} });
 		});
 		await page.goto(server.resolvedUrls.local[0]);
 		await page.getByText("Sign in with Discord").click();
+		await page.getByText("Mira · Level 4").waitFor();
+		assert.match(await page.getByRole("link", { name: /New realm/ }).getAttribute("href"), /guild_id=345678901234567890/);
+		await page.getByRole("button", { name: /Explorers/ }).click();
+		await page.getByText("/create").waitFor();
+		await page.getByText("Guild of Explorers").waitFor();
+		assert.equal(await page.getByRole("link", { name: /Open server/ }).getAttribute("href"), "https://discord.com/channels/234567890123456789");
+		await page.goto(server.resolvedUrls.local[0]);
+		await page.getByText("Guild of Explorers").waitFor();
+		await page.getByLabel("Server", { exact: true }).selectOption("123456789012345678");
 		await page.getByText("Mira").waitFor();
 		await page.getByText("Search the tower").waitFor();
 		assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
 		progress = 50;
 		await page.getByText("Refresh").click();
 		await page.getByText("50 / 100").waitFor();
+		await page.getByLabel("Server", { exact: true }).selectOption("all");
+		await page.getByText("Your servers").waitFor();
 		await page.getByText("Sign out").click();
 		await page.getByText("Sign in with Discord").waitFor();
 		await page.close();
