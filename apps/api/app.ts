@@ -181,11 +181,16 @@ class DashboardController {
 		});
 		res.write("retry: 3000\n\n");
 		const leave = this.live.join(guildId, {
-			userId, verify,
+			userId,
+			verify: async () => {
+				await verify();
+				// Logout or expiry can race the Discord lookup.
+				return this.access.user(req);
+			},
 			send: snapshot => {
 				if (!res.writableNeedDrain) res.write("data: " + JSON.stringify({ ...snapshot, intervalMs: this.live.intervalMs }) + "\n\n");
 			},
-			close: () => res.end(),
+			close: reason => res.end(reason ? "event: revoked\ndata: " + reason + "\n\n" : ""),
 		});
 		res.once("close", leave);
 	}

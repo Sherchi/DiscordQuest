@@ -1,3 +1,5 @@
+import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import { GameError } from "@discordquest/game/Error";
 import type { CurrentGuildContext, ProgressionServiceApi } from "@discordquest/game/ProgressionService";
 import { guildContributionRate } from "@discordquest/game/GuildProgression";
 
@@ -26,7 +28,7 @@ type Viewer = {
 	userId: string;
 	verify(): Promise<string>;
 	send(snapshot: ReturnType<typeof dashboards> extends Map<string, infer T> ? T : never): void;
-	close(): void;
+	close(reason?: "out" | "denied"): void;
 };
 
 type Watch = {
@@ -40,7 +42,6 @@ export class LiveDashboards {
 
 	constructor(private readonly progression: ProgressionServiceApi, readonly intervalMs: number) {}
 
-	// The controller has already authenticated the first viewer for the immediate tick.
 	join(id: string, viewer: Viewer) {
 		let watch = this.watches.get(id);
 		if (!watch) {
@@ -50,7 +51,7 @@ export class LiveDashboards {
 			};
 			this.watches.set(id, group);
 			watch = group;
-			void this.tick(id, group, true);
+			void this.tick(id, group);
 		} else {
 			watch.viewers.add(viewer);
 		}
@@ -64,29 +65,30 @@ export class LiveDashboards {
 		}
 	}
 
-	private async tick(id: string, watch: Watch, initial = false) {
+	private async tick(id: string, watch: Watch) {
 		if (watch.busy) return;
 		watch.busy = true;
 		const batch = [...watch.viewers];
-		const disconnect = (viewer: Viewer) => {
-			this.leave(id, watch, viewer);
-			viewer.close();
-		};
 		try {
-			if (!initial) await Promise.all(batch.map(async viewer => {
-				try {
-					if (await viewer.verify() === viewer.userId) return;
-				} catch { /* Fail closed. EventSource can reconnect after a transient failure. */ }
-				disconnect(viewer);
-			}));
-			const users = new Set(batch.filter(v => watch.viewers.has(v)).map(v => v.userId));
-			if (!users.size) return;
+			const users = new Set(batch.map(v => v.userId));
 			const updates = await this.progression.withCurrentGuild(id, ctx => dashboards(ctx, users));
-			for (const viewer of batch) {
-				if (watch.viewers.has(viewer)) viewer.send(updates.get(viewer.userId)!);
+			// Catch-up can take seconds. Check each viewer immediately before delivery.
+			await Promise.all(batch.map(async viewer => {
+				if (!watch.viewers.has(viewer)) return;
+				try {
+					if (await viewer.verify() !== viewer.userId) throw new UnauthorizedException();
+					if (watch.viewers.has(viewer)) viewer.send(updates.get(viewer.userId)!);
+				} catch (error) {
+					this.leave(id, watch, viewer);
+					viewer.close(error instanceof UnauthorizedException ? "out" :
+						error instanceof ForbiddenException ? "denied" : undefined);
+				}
+			}));
+		} catch (error) {
+			for (const viewer of batch) if (watch.viewers.has(viewer)) {
+				this.leave(id, watch, viewer);
+				viewer.close(error instanceof GameError && error.code === "FORBIDDEN" ? "denied" : undefined);
 			}
-		} catch {
-			for (const viewer of batch) if (watch.viewers.has(viewer)) disconnect(viewer);
 		} finally {
 			watch.busy = false;
 		}

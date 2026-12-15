@@ -34,6 +34,8 @@ Run `npm run db:migrate` in development before using the server switcher. Discor
 
 ## Live dashboard
 
+The API checks each connection at handshake and each viewer again after simulation, before sending their update. Confirmed revocations end the stream with a `revoked` event containing only `out` or `denied`. The browser clears the dashboard and stops reconnecting. Temporary verification failures close the stream without sending protected data and allow a fresh handshake.
+
 `GET /api/guilds/:guildId/dashboard/stream` uses the session cookie and sends Server-Sent Events. Each message contains the current dashboard snapshot plus `intervalMs`. The first viewer triggers catch-up immediately. Additional tabs join the next scheduled tick. Keep response buffering disabled for this route. Clients reconnect for a fresh snapshot without replaying events.
 
 The API runs one timer per watched guild in a single API process. A busy tick skips overlapping intervals. Membership checks happen outside the transaction. One transaction advances the guild and prepares separate snapshots for the verified viewers. The last disconnect clears the timer. A transaction already underway may finish.

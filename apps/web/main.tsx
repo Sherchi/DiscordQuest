@@ -162,6 +162,15 @@ function App() {
 			if (controller.signal.aborted) return;
 			const base = "/api/guilds/" + id;
 			const source = stream = new EventSource(base + "/dashboard/stream");
+			function revoke(reason: "out" | "denied") {
+				if (controller.signal.aborted) return;
+				source.close();
+				setData(undefined);
+				setDirectory(undefined);
+				setReconnecting(false);
+				setState(reason);
+			}
+			source.addEventListener("revoked", event => revoke(event.data === "out" ? "out" : "denied"));
 			source.onmessage = event => {
 				if (controller.signal.aborted) return;
 				setData(JSON.parse(event.data));
@@ -175,8 +184,8 @@ function App() {
 				// EventSource hides HTTP status and stops retrying on rejected handshakes.
 				const response = await fetch(base + "/access", options).catch(() => null);
 				if (controller.signal.aborted) return;
-				if (response?.status === 401) return setState("out");
-				if (response?.status === 403) return setState("denied");
+				if (response?.status === 401) return revoke("out");
+				if (response?.status === 403) return revoke("denied");
 				retry = window.setTimeout(() => refresh(v => v + 1), 3000);
 			};
 		}

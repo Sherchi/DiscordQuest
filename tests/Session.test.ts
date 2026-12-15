@@ -52,7 +52,7 @@ test("Discord login, sessions and guild access", async t => {
 		sessionSecret: "s".repeat(32),
 		discord: { clientId: "test", clientSecret: "test", redirectUri: origin + "/api/auth/discord/callback", botToken: "test-bot" },
 	}, send, () => now);
-	const app = await createApi(createPostgresGameRepository(db), "b".repeat(64), access);
+	const app = await createApi(createPostgresGameRepository(db), "b".repeat(64), access, 150);
 	t.after(async () => { await app.close(); await client.close(); });
 	await app.listen(0, "127.0.0.1");
 	const url = await app.getUrl();
@@ -108,10 +108,36 @@ test("Discord login, sessions and guild access", async t => {
 			} finally { await reader.cancel(); }
 		}
 		const [mine, theirs] = await Promise.all([message(owner), message(visitor)]);
-		assert.partialDeepStrictEqual(mine, { character: { name: "Mira" }, intervalMs: 2000 });
+		assert.partialDeepStrictEqual(mine, { character: { name: "Mira" }, intervalMs: 150 });
 		assert.equal(theirs.character, null);
 		assert.doesNotMatch(JSON.stringify(theirs), /Mira/);
 	});
+	async function watch(session: string) {
+		const response = await fetch(url + "/api/" + path + "/stream", {
+			headers: { cookie: session }, signal: AbortSignal.timeout(8000),
+		});
+		const reader = response.body!.getReader();
+		const decoder = new TextDecoder();
+		let buffer = "";
+		async function next() {
+			while (!buffer.includes("\n\n")) {
+				const { done, value } = await reader.read();
+				assert.ok(!done);
+				buffer += decoder.decode(value, { stream: true });
+			}
+			const end = buffer.indexOf("\n\n");
+			const event = buffer.slice(0, end);
+			buffer = buffer.slice(end + 2);
+			return event;
+		}
+		assert.match(await next(), /^retry:/);
+		assert.match(await next(), /^data: /);
+		return async (reason: "out" | "denied") => {
+			assert.equal(await next(), "event: revoked\ndata: " + reason);
+			assert.ok((await reader.read()).done);
+			assert.equal((await get(path + "/stream", session)).status, reason === "out" ? 401 : 403);
+		};
+	}
 	const otherGuild = "444444444444444444";
 	await bot.guilds!.ensureGuild(otherGuild, "Other server");
 	assert.equal((await get("me/servers", "")).status, 401);
@@ -141,11 +167,14 @@ test("Discord login, sessions and guild access", async t => {
 	const before = await bot.guilds!.getLeaderboard(guildId);
 	assert.equal(before.entries[0]?.userName, "Mira");
 	assert.ok(before.guild.totalContributionEarned > 0);
+	membership = 200;
+	const departed = await watch(cookie);
 	membership = 404;
-	await bot.membership!.verify(guildId, player);
+	await departed("denied");
 	const after = await bot.guilds!.getLeaderboard(guildId);
 	assert.deepEqual(after.entries, []);
-	assert.equal(after.guild.totalContributionEarned, before.guild.totalContributionEarned);
+	assert.ok(after.guild.totalContributionEarned >= before.guild.totalContributionEarned);
+	assert.equal((await bot.guilds!.getLeaderboard(guildId)).guild.totalContributionEarned, after.guild.totalContributionEarned);
 	assert.equal((await bot.characters.getPlayerCharacter({ guildId: otherGuild, userId: player }))?.Traits.Name, "Second");
 	assert.equal((await get(path, cookie)).status, 403);
 	assert.equal((await get(check, cookie)).status, 403);
@@ -179,7 +208,9 @@ test("Discord login, sessions and guild access", async t => {
 	release(Response.json({ code: 10007 }, { status: 404 }));
 	await scan;
 	assert.equal((await bot.characters.getPlayerCharacter({ guildId, userId: player }))?.Traits.Name, "Replacement");
+	const suspended = await watch(cookie);
 	await bot.suspendGuild!(guildId);
+	await suspended("denied");
 	const paused = await (await get("me/servers", cookie)).json() as typeof overview;
 	assert.deepEqual(paused.servers.map(row => row.id), [otherGuild]);
 	assert.equal(paused.invites[0]?.name, "Adventurers");
@@ -189,9 +220,13 @@ test("Discord login, sessions and guild access", async t => {
 	assert.equal((await get(path, cookie)).status, 200);
 	const logout = (site: string) => fetch(url + "/api/auth/logout", { method: "POST", headers: { cookie, origin: site } });
 	assert.equal((await logout("https://other.example")).status, 403);
+	const loggedOut = await watch(cookie);
 	assert.equal((await logout(origin)).status, 204);
+	await loggedOut("out");
 	assert.equal((await get("me", cookie)).status, 401);
 	const expiring = await login(player);
+	const expired = await watch(expiring);
 	now += 30 * 86400 * 1000;
+	await expired("out");
 	assert.equal((await get("me", expiring)).status, 401);
 });
