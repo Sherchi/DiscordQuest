@@ -8,10 +8,16 @@ type Snapshot = {
 	intervalMs: number;
 	character: null | {
 		name: string; level: number; race: string; className: string; contribution: number;
+		stats: Record<string, number>; equipment: [string, string][]; spells: [string, string][];
+		inventory: [string, number][]; load: Bar; gold: number; story: string; storyProgress: Bar;
+		completedQuests: string[]; rate: number; rank: number; share: number;
 		experience: Bar; activity: string; task: Bar; quest: string | null; questProgress: Bar;
 	};
 	guild: {
 		name: string; level: number; members: number; completed: number; total: number; rate: number;
+		rankings: { rank: number; userName: string; userLevel: number; userRace: string; userClass: string; contribution: number }[];
+		upgrades: { name: string; level: number }[]; surplus: number;
+		project: null | { name: string; level: number; progress: number; target: number };
 		quest: null | { name: string; progress: number; target: number };
 	};
 };
@@ -82,9 +88,15 @@ function Overview({ directory, select }: { directory: Directory; select: (id: st
 	</div>;
 }
 
+function Rows({ rows }: { rows: [string, string | number][] }) {
+	return rows.length ? <ul className="rows">{rows.map(([name, value], index) =>
+		<li key={index}><span>{name}</span><strong>{value}</strong></li>)}</ul> : <p>None yet</p>;
+}
+
 function Panels({ data, guildId }: { data: Snapshot; guildId: string }) {
 	const { character: c, guild: g } = data;
-	return <div className="grid gap-5 md:grid-cols-2">
+	const hours = g.quest && g.rate > 0 ? Math.max(0, g.quest.target - g.quest.progress) / g.rate : null;
+	return <div className="panels grid gap-5 md:grid-cols-2">
 		<section>
 			<h2>Your character</h2>
 			{c ? <>
@@ -95,9 +107,24 @@ function Panels({ data, guildId }: { data: Snapshot; guildId: string }) {
 				<h4>Current activity</h4>
 				<p>{c.activity || "Preparing for adventure"}</p>
 				<TaskMeter key={data.asOf} data={data} bar={c.task} />
+				<h4>Attributes</h4>
+				<ul className="stats grid grid-cols-4 gap-2">{Object.entries(c.stats).map(([stat, value]) =>
+					<li key={stat}>{stat}<strong>{value}</strong></li>)}</ul>
 				<h4>Personal quest</h4>
 				<p>{c.quest ?? "Waiting for the first quest"}</p>
-				{c.quest && <Meter label="Progress" bar={c.questProgress} />}
+				{c.quest && <Meter label="Quest (seconds)" bar={c.questProgress} />}
+				<h4>Story</h4>
+				<p>{c.story || "Prologue"}</p>
+				<Meter label="Story (seconds)" bar={c.storyProgress} />
+				{c.completedQuests.length > 0 && <details><summary>Completed quests ({c.completedQuests.length})</summary>
+					<ul>{c.completedQuests.map((quest, i) => <li key={i}>{quest}</li>)}</ul></details>}
+				<h4>Equipment</h4>
+				<Rows rows={c.equipment} />
+				<h4>Spell book</h4>
+				<Rows rows={c.spells} />
+				<h4>Inventory · {format(c.gold)} gold</h4>
+				<Meter label="Load (cubits)" bar={c.load} />
+				<Rows rows={c.inventory} />
 			</> : <>
 				<h3>Join the adventure</h3>
 				<ol className="my-4 ml-5 list-decimal space-y-2">
@@ -116,12 +143,35 @@ function Panels({ data, guildId }: { data: Snapshot; guildId: string }) {
 			<h4>Shared quest</h4>
 			<p>{g.quest?.name ?? "No active quest"}</p>
 			{g.quest && <Meter label="Guild progress" bar={{ position: g.quest.progress, max: g.quest.target }} />}
+			{g.quest && <p className="estimate">{hours === null ? "Waiting for contributing characters" :
+				"Estimated time remaining · " + (hours < 1 ? Math.ceil(hours * 60) + " min" : format(hours) + " hr")}</p>}
 			<dl>
 				<dt>Quests completed</dt><dd>{format(g.completed)}</dd>
 				<dt>Guild output</dt><dd>{format(g.rate)} pts/hr</dd>
 				<dt>Lifetime contribution</dt><dd>{format(g.total)} pts</dd>
-				{c && <><dt>Your contribution</dt><dd>{format(c.contribution)} pts</dd></>}
 			</dl>
+			{c && <>
+				<h4>Your impact</h4>
+				<dl>
+					<dt>Your contribution</dt><dd>{format(c.contribution)} pts</dd>
+					<dt>Your output</dt><dd>{format(c.rate)} pts/hr</dd>
+					<dt>Rank</dt><dd>#{c.rank}</dd>
+					<dt>Share of current members’ work</dt><dd>{format(c.share)}%</dd>
+				</dl>
+			</>}
+			<h4>Upgrade project</h4>
+			{g.project ? <>
+				<p>{g.project.name} → rank {g.project.level}</p>
+				<Meter label="Project progress" bar={{ position: g.project.progress, max: g.project.target }} />
+			</> : <p>No active project. Use /upgrade in Discord to start one.</p>}
+			<Rows rows={g.upgrades.map(row => [row.name, "Rank " + row.level])} />
+			<p>Saved surplus · {format(g.surplus)} pts</p>
+			<small>Workshop and tavern effects are provisional.</small>
+			<h4>Member rankings</h4>
+			{g.rankings.length ? <ol className="rows">{g.rankings.map((row, index) =>
+				<li key={index}><span>#{row.rank} · {row.userName}
+					<small className="block">Level {row.userLevel} · {row.userRace} · {row.userClass}</small></span>
+					<strong>{format(row.contribution)} pts</strong></li>)}</ol> : <p>No characters yet.</p>}
 		</section>
 	</div>;
 }

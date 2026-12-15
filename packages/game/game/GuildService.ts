@@ -43,7 +43,7 @@ function makeGuildSnapshot(context: CurrentGuildContext): GuildSnapshot {
 	};
 }
 
-function makeGuildLeaderboard(context: CurrentGuildContext): GuildLeaderboardSnapshot {
+export function makeGuildLeaderboard(context: CurrentGuildContext): GuildLeaderboardSnapshot {
 	const snapshot = makeGuildSnapshot(context);
 	const sorted = snapshot.members.sort((a, b) => b.contribution - a.contribution
 		|| (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0));

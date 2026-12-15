@@ -87,7 +87,10 @@ test("Discord login, sessions and guild access", async t => {
 	const other = await login("333333333333333333");
 	const guest = await (await get(path + "?userId=" + player, other)).json();
 	assert.partialDeepStrictEqual(guest, { character: null, guild: { quest: { name: snapshot.guild.quest.name } } });
-	assert.doesNotMatch(JSON.stringify(guest), /Mira/);
+	assert.match(JSON.stringify(guest), /Mira/);
+	assert.doesNotMatch(JSON.stringify(guest), /equipment|spells|inventory|stats|story|userId/);
+	assert.match(JSON.stringify(snapshot), /"HP Max"/);
+	assert.doesNotMatch(JSON.stringify(snapshot), /"seed"|"best"/);
 	await t.test("dashboard streams require a session and scope messages to the viewer", { timeout: 10000 }, async () => {
 		assert.equal((await get(path + "/stream", "")).status, 401);
 		const owner = await get(path + "/stream", cookie);
@@ -110,7 +113,8 @@ test("Discord login, sessions and guild access", async t => {
 		const [mine, theirs] = await Promise.all([message(owner), message(visitor)]);
 		assert.partialDeepStrictEqual(mine, { character: { name: "Mira" }, intervalMs: 150 });
 		assert.equal(theirs.character, null);
-		assert.doesNotMatch(JSON.stringify(theirs), /Mira/);
+		assert.deepEqual(theirs.guild.rankings.map((r: { userName: string }) => r.userName), ["Mira"]);
+		assert.doesNotMatch(JSON.stringify(theirs), /equipment|spells|inventory|stats|story|userId/);
 	});
 	async function watch(session: string) {
 		const response = await fetch(url + "/api/" + path + "/stream", {
