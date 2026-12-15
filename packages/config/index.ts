@@ -56,6 +56,12 @@ export function apiConfig(env: Environment, mode: "development" | "production") 
 	const databaseUrl = databaseConnectionUrl(env, mode);
 	const sessionSecret = setting(env, "SESSION_SECRET", dev);
 	if (sessionSecret.length < 32) throw new ConfigurationError("Session secret must contain at least 32 characters.");
+	const botApiToken = setting(env, "BOT_API_TOKEN", dev);
+	const clientSecret = setting(env, "DISCORD_CLIENT_SECRET", dev);
+	if (!/^[a-f0-9]{64}$/i.test(botApiToken) || botApiToken === sessionSecret ||
+		botApiToken === clientSecret || botApiToken === env[dev ? "DEV_DISCORD_TOKEN" : "DISCORD_TOKEN"]?.trim()) {
+		throw new ConfigurationError("Use a separate 64-character hexadecimal bot API token.");
+	}
 	const redirectUri = setting(env, "DISCORD_REDIRECT_URI", dev);
 	const callback = URL.parse(redirectUri);
 	if (!callback || callback.pathname !== "/api/auth/discord/callback" || callback.search || callback.hash ||
@@ -64,10 +70,10 @@ export function apiConfig(env: Environment, mode: "development" | "production") 
 		throw new ConfigurationError("Invalid Discord redirect URI for this environment.");
 	}
 	return {
-		databaseUrl, sessionSecret,
+		databaseUrl, sessionSecret, botApiToken,
 		discord: {
 			clientId: clientId(env, dev),
-			clientSecret: setting(env, "DISCORD_CLIENT_SECRET", dev),
+			clientSecret,
 			redirectUri,
 		},
 	};

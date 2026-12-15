@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { apiConfig, ConfigurationError, developmentBot } from "@discordquest/config";
 
 const dev = {
+	DEV_BOT_API_TOKEN: "a".repeat(64),
 	DEV_DISCORD_TOKEN: "mock-bot",
 	DEV_DISCORD_CLIENT_ID: "123456789012345678",
 	DEV_DISCORD_CLIENT_SECRET: "mock-client",
@@ -11,6 +12,7 @@ const dev = {
 	DEV_DISCORD_REDIRECT_URI: "http://localhost:5173/api/auth/discord/callback",
 };
 const prod = {
+	BOT_API_TOKEN: "b".repeat(64),
 	DISCORD_TOKEN: "mock-live-bot",
 	DISCORD_CLIENT_ID: "987654321012345678",
 	DISCORD_CLIENT_SECRET: "mock-live-client",
@@ -21,6 +23,10 @@ const prod = {
 
 test("apps select their own settings and never fall back to the other environment", () => {
 	const both = { ...prod, ...dev };
+	assert.equal(apiConfig(both, "development").botApiToken, dev.DEV_BOT_API_TOKEN);
+	assert.equal(apiConfig(both, "production").botApiToken, prod.BOT_API_TOKEN);
+	assert.throws(() => apiConfig({ ...dev, DEV_BOT_API_TOKEN: dev.DEV_SESSION_SECRET }, "development"), ConfigurationError);
+	assert.throws(() => apiConfig({ ...dev, DEV_BOT_API_TOKEN: "short" }, "development"), ConfigurationError);
 	assert.equal(apiConfig(both, "production").databaseUrl, prod.DATABASE_URL);
 	assert.equal(apiConfig(both, "development").discord.clientId, dev.DEV_DISCORD_CLIENT_ID);
 	assert.deepEqual(developmentBot(both), { token: dev.DEV_DISCORD_TOKEN, applicationId: dev.DEV_DISCORD_CLIENT_ID });
