@@ -1,31 +1,32 @@
-import "reflect-metadata";
-import { Controller, Get, Module } from "@nestjs/common";
-import { NestFactory } from "@nestjs/core";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { createPostgresGameRepository } from "@discordquest/database/repository";
 import { apiConfig, ConfigurationError, developmentEnv } from "@discordquest/config";
-
-@Controller("health")
-class HealthController {
-	@Get()
-	check() {
-		return { status: "ok" };
-	}
-}
-
-@Module({
-	controllers: [HealthController],
-	providers: [{
-		provide: "API_CONFIG",
-		useFactory: () => process.argv.includes("--dev")
-			? apiConfig(developmentEnv(), "development")
-			: apiConfig(process.env, "production"),
-	}],
-})
-class AppModule {}
+import { createApi } from "./app";
 
 async function bootstrap() {
-	const app = await NestFactory.create(AppModule, { abortOnError: false, logger: false });
-	app.setGlobalPrefix("api");
-	await app.listen(3000, "127.0.0.1");
+	const config = process.argv.includes("--dev")
+		? apiConfig(developmentEnv(), "development")
+		: apiConfig(process.env, "production");
+	const pool = new Pool({ connectionString: config.databaseUrl, connectionTimeoutMillis: 5000 });
+	pool.on("error", () => console.error("An idle PostgreSQL connection failed."));
+	try {
+		const app = await createApi(createPostgresGameRepository(drizzle(pool)), config.botApiToken);
+		await app.listen(3000, "127.0.0.1");
+		const stop = () => {
+			process.off("SIGINT", stop);
+			process.off("SIGTERM", stop);
+			void app.close().finally(() => pool.end()).catch(() => {
+				console.error("API shutdown failed.");
+				process.exitCode = 1;
+			});
+		};
+		process.once("SIGINT", stop);
+		process.once("SIGTERM", stop);
+	} catch (error) {
+		await pool.end();
+		throw error;
+	}
 	console.log("DiscordQuest API listening on http://127.0.0.1:3000");
 }
 

@@ -8,10 +8,18 @@
   },
   "dependencies": {
     "@discordquest/config": "1.0.0",
+    "@discordquest/database": "1.0.0",
+    "@discordquest/game": "1.0.0",
     "@nestjs/common": "^11",
     "@nestjs/core": "^11",
     "@nestjs/platform-express": "^11",
+    "drizzle-orm": "^0.45.1",
+    "pg": "^8.16.3",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.6"
   }
 }
