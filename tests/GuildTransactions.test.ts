@@ -15,6 +15,7 @@ import { createGuildService } from "@discordquest/game/GuildService";
 import { calculateContribution, contributionRate } from "@discordquest/game/GuildProgression";
 import { createProgressionService } from "@discordquest/game/ProgressionService";
 import type { GameRepository } from "@discordquest/game/storage/GameRepository";
+import { LiveDashboards } from "../apps/api/dashboard";
 
 const migrationsFolder = join(__dirname, "../packages/database/migrations");
 
@@ -84,6 +85,52 @@ test("guild transactions preserve progress across independent callers", async t 
 		assert.deepEqual(character, snapshot.characters[player.userId]?.character);
 		assert.equal(board.entries[0]?.contribution, snapshot.guild.totalContributionEarned);
 		assert.deepEqual(await read(), snapshot);
+	});
+
+	await t.test("shared ticks stop when idle and reconnect settles elapsed time once", { timeout: 10000 }, async t => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+		const game = service();
+		const ticks = t.mock.method(game, "withCurrentGuild");
+		const live = new LiveDashboards(game, 2000);
+		t.after(() => live.onModuleDestroy());
+		let received!: (total: number) => void;
+		const next = () => new Promise<number>(resolve => { received = resolve; });
+		const viewer = {
+			userId: player.userId, verify: async () => player.userId,
+			send: (data: { guild: { total: number } }) => received(data.guild.total),
+			close: () => assert.fail("unexpected stream failure"),
+		};
+		const first = next();
+		const leave = live.join(guildId, viewer);
+		t.mock.timers.tick(2000); // initial transaction still in flight
+		await first;
+		const secondTab = t.mock.fn();
+		const leaveTab = live.join(guildId, { ...viewer, send: secondTab });
+		const shared = next();
+		now += 2000;
+		t.mock.timers.tick(2000);
+		await shared;
+		assert.equal(secondTab.mock.callCount(), 1);
+		assert.equal(ticks.mock.callCount(), 2);
+		leaveTab();
+		const alone = next();
+		now += 2000;
+		t.mock.timers.tick(2000);
+		const total = await alone;
+		leave();
+		assert.equal(secondTab.mock.callCount(), 1);
+		const before = (await read())!;
+		const rate = contributionRate(before.characters[player.userId]!.character, before.guild);
+		now += 1000;
+		t.mock.timers.tick(6000);
+		assert.equal(ticks.mock.callCount(), 3);
+		assert.deepEqual(await read(), before);
+		for (let i = 0; i < 2; i++) {
+			const resumed = next();
+			const stop = live.join(guildId, viewer);
+			assert.ok(Math.abs(await resumed - total - calculateContribution(player.userId, rate, 1000).contributionPoints) < 1e-9);
+			stop();
+		}
 	});
 
 	await t.test("concurrent read-modify-write actions retain every change", async () => {

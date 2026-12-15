@@ -88,6 +88,30 @@ test("Discord login, sessions and guild access", async t => {
 	const guest = await (await get(path + "?userId=" + player, other)).json();
 	assert.partialDeepStrictEqual(guest, { character: null, guild: { quest: { name: snapshot.guild.quest.name } } });
 	assert.doesNotMatch(JSON.stringify(guest), /Mira/);
+	await t.test("dashboard streams require a session and scope messages to the viewer", { timeout: 10000 }, async () => {
+		assert.equal((await get(path + "/stream", "")).status, 401);
+		const owner = await get(path + "/stream", cookie);
+		const visitor = await get(path + "/stream?userId=" + player, other);
+		async function message(response: Response) {
+			assert.match(response.headers.get("content-type")!, /text\/event-stream/);
+			const reader = response.body!.getReader();
+			const decoder = new TextDecoder();
+			let buffer = "";
+			try {
+				while (true) {
+					const { done, value } = await reader.read();
+					assert.ok(!done);
+					buffer += decoder.decode(value, { stream: true });
+					const data = buffer.match(/data: (.+)\n\n/);
+					if (data) return JSON.parse(data[1]!);
+				}
+			} finally { await reader.cancel(); }
+		}
+		const [mine, theirs] = await Promise.all([message(owner), message(visitor)]);
+		assert.partialDeepStrictEqual(mine, { character: { name: "Mira" }, intervalMs: 2000 });
+		assert.equal(theirs.character, null);
+		assert.doesNotMatch(JSON.stringify(theirs), /Mira/);
+	});
 	const otherGuild = "444444444444444444";
 	await bot.guilds!.ensureGuild(otherGuild, "Other server");
 	assert.equal((await get("me/servers", "")).status, 401);

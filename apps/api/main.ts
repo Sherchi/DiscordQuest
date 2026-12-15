@@ -14,7 +14,7 @@ async function bootstrap() {
 	try {
 		const db = drizzle(pool);
 		const access = createAccess(db, config);
-		const app = await createApi(createPostgresGameRepository(db), config.botApiToken, access);
+		const app = await createApi(createPostgresGameRepository(db), config.botApiToken, access, config.dashboardIntervalMs);
 		await app.listen(3000, "127.0.0.1");
 		const scan = () => access.reconcile().catch(() => console.warn("Membership scan deferred."));
 		void scan();

@@ -1,9 +1,9 @@
 import "reflect-metadata";
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Header, Req } from "@nestjs/common";
+import { Header, Req, Res } from "@nestjs/common";
 import type { ProgressionServiceApi } from "@discordquest/game/ProgressionService";
-import { guildContributionRate } from "@discordquest/game/GuildProgression";
+import { dashboards, LiveDashboards } from "./dashboard";
 import {
 	BadRequestException, Body, Controller, type ExecutionContext, ForbiddenException,
 	type ArgumentsHost, Catch, Get, Inject, Injectable, Module, Param, Post, Put, UnauthorizedException, UseFilters, UseGuards,
@@ -158,6 +158,7 @@ class MembershipController {
 class DashboardController {
 	constructor(
 		@Inject("ACCESS") private readonly access: Access,
+		@Inject(LiveDashboards) private readonly live: LiveDashboards,
 		@Inject("PROGRESSION") private readonly progression: ProgressionServiceApi,
 	) {}
 
@@ -165,36 +166,41 @@ class DashboardController {
 	@Header("Cache-Control", "no-store")
 	async snapshot(@Req() req: IncomingMessage, @Param("guildId") guildId: string) {
 		const userId = await this.access.requireMember(req, guildId);
-		return this.progression.withCurrentGuild(guildId, ({ guild, characters, nowMs }) => {
-			const owner = characters[userId];
-			const c = owner?.character;
-			return {
-				asOf: nowMs,
-				guild: {
-					name: guild.guildName, level: guild.guildLevel, members: guild.guildMemberCount,
-					quest: guild.activeQuest, completed: guild.completedQuestCount,
-					total: guild.totalContributionEarned,
-					rate: guildContributionRate(Object.values(characters).map(row => row.character), guild),
-				},
-				character: c ? {
-					name: c.Traits.Name, race: c.Traits.Race, className: c.Traits.Class, level: c.Traits.Level,
-					experience: c.ExpBar, activity: c.kill, task: c.TaskBar, quest: c.Quests.at(-1) ?? null,
-					questProgress: c.QuestBar, contribution: owner.guildContributionTotal,
-				} : null,
-			};
+		return this.progression.withCurrentGuild(guildId, ctx => dashboards(ctx, new Set([userId])).get(userId));
+	}
+
+	@Get(":guildId/dashboard/stream")
+	async stream(@Req() req: IncomingMessage, @Res() res: ServerResponse, @Param("guildId") guildId: string) {
+		const verify = () => this.access.requireMember(req, guildId);
+		const userId = await verify();
+		if (res.destroyed) return;
+		res.writeHead(200, {
+			"Content-Type": "text/event-stream",
+			"Cache-Control": "no-store, no-transform",
+			"X-Accel-Buffering": "no",
 		});
+		res.write("retry: 3000\n\n");
+		const leave = this.live.join(guildId, {
+			userId, verify,
+			send: snapshot => {
+				if (!res.writableNeedDrain) res.write("data: " + JSON.stringify({ ...snapshot, intervalMs: this.live.intervalMs }) + "\n\n");
+			},
+			close: () => res.end(),
+		});
+		res.once("close", leave);
 	}
 }
 
 @Module({})
 class AppModule {}
 
-export function createApi(repository: GameRepository, token: string, access?: Access) {
+export function createApi(repository: GameRepository, token: string, access?: Access, intervalMs = 2000) {
 	const progression = createProgressionService({ repository });
 	return NestFactory.create({
 		module: AppModule,
 		controllers: [HealthController, BotController, ...(access ? [AuthController, DashboardController, MembershipController] : [])],
 		providers: [
+			{ provide: LiveDashboards, useValue: new LiveDashboards(progression, intervalMs) },
 			{ provide: "ACCESS", useValue: access ?? null },
 			{ provide: "PROGRESSION", useValue: progression },
 			{ provide: "BOT_API_TOKEN", useValue: token },

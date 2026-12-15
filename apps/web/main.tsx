@@ -5,6 +5,7 @@ import "./style.css";
 type Bar = { position: number; max: number };
 type Snapshot = {
 	asOf: number;
+	intervalMs: number;
 	character: null | {
 		name: string; level: number; race: string; className: string; contribution: number;
 		experience: Bar; activity: string; task: Bar; quest: string | null; questProgress: Bar;
@@ -22,6 +23,25 @@ function Meter({ label, bar }: { label: string; bar: Bar }) {
 			<span>{format(bar.position)} / {format(bar.max)}</span></div>
 		<progress aria-label={label} value={bar.position} max={bar.max || 1} />
 	</div>;
+}
+
+function TaskMeter({ data, bar }: { data: Snapshot; bar: Bar }) {
+	const [elapsed, setElapsed] = useState(0);
+	useEffect(() => {
+		setElapsed(0);
+		if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		const start = performance.now();
+		const limit = Math.min(data.intervalMs, Math.max(0, bar.max - bar.position));
+		let frame: number;
+		function animate(time: number) {
+			const ms = Math.max(0, time - start);
+			setElapsed(Math.min(Math.floor(ms), limit));
+			if (ms < limit) frame = requestAnimationFrame(animate);
+		}
+		frame = requestAnimationFrame(animate);
+		return () => cancelAnimationFrame(frame);
+	}, [data, bar]);
+	return <Meter label="Task (ms)" bar={{ position: bar.position + elapsed, max: bar.max }} />;
 }
 
 type Directory = {
@@ -74,7 +94,7 @@ function Panels({ data, guildId }: { data: Snapshot; guildId: string }) {
 				<hr />
 				<h4>Current activity</h4>
 				<p>{c.activity || "Preparing for adventure"}</p>
-				<Meter label="Task (ms)" bar={c.task} />
+				<TaskMeter key={data.asOf} data={data} bar={c.task} />
 				<h4>Personal quest</h4>
 				<p>{c.quest ?? "Waiting for the first quest"}</p>
 				{c.quest && <Meter label="Progress" bar={c.questProgress} />}
@@ -83,7 +103,7 @@ function Panels({ data, guildId }: { data: Snapshot; guildId: string }) {
 				<ol className="my-4 ml-5 list-decimal space-y-2">
 					<li>Open a channel in this server where DiscordQuest is available.</li>
 					<li>Type <code>/create</code> and choose a name, race and class.</li>
-					<li>Submit the command, then refresh this dashboard.</li>
+					<li>Submit the command. Your character will appear here automatically.</li>
 				</ol>
 				<a href={"https://discord.com/channels/" + guildId} target="_blank" rel="noreferrer">Open server in Discord ↗</a>
 			</>}
@@ -111,6 +131,7 @@ function App() {
 	const [directory, setDirectory] = useState<Directory>();
 	const [selected, setSelected] = useState("");
 	const [data, setData] = useState<Snapshot>();
+	const [reconnecting, setReconnecting] = useState(false);
 	const [version, refresh] = useState(0);
 	function select(id: string) {
 		if (!directory) return;
@@ -124,6 +145,8 @@ function App() {
 	useEffect(() => {
 		const controller = new AbortController();
 		const options = { signal: controller.signal };
+		let stream: EventSource | undefined;
+		let retry: number | undefined;
 		async function load() {
 			const list = await fetch("/api/me/servers", options);
 			if (list.status === 401) return setState("out");
@@ -136,15 +159,33 @@ function App() {
 			setSelected(id);
 			if (id === "all") return setState("overview");
 			if (!/^[1-9]\d{16,19}$/.test(id)) return setState("denied");
-			const response = await fetch("/api/guilds/" + id + "/dashboard", options);
-			if (response.status === 401) return setState("out");
-			if (response.status === 403) return setState("denied");
-			if (!response.ok) throw new Error();
-			setData(await response.json());
-			setState("in");
+			if (controller.signal.aborted) return;
+			const base = "/api/guilds/" + id;
+			const source = stream = new EventSource(base + "/dashboard/stream");
+			source.onmessage = event => {
+				if (controller.signal.aborted) return;
+				setData(JSON.parse(event.data));
+				setReconnecting(false);
+				setState("in");
+			};
+			source.onerror = async () => {
+				if (controller.signal.aborted) return;
+				setReconnecting(true);
+				if (source.readyState !== EventSource.CLOSED) return;
+				// EventSource hides HTTP status and stops retrying on rejected handshakes.
+				const response = await fetch(base + "/access", options).catch(() => null);
+				if (controller.signal.aborted) return;
+				if (response?.status === 401) return setState("out");
+				if (response?.status === 403) return setState("denied");
+				retry = window.setTimeout(() => refresh(v => v + 1), 3000);
+			};
 		}
 		load().catch(() => { if (!controller.signal.aborted) setState("error"); });
-		return () => controller.abort();
+		return () => {
+			controller.abort();
+			stream?.close();
+			clearTimeout(retry);
+		};
 	}, [version]);
 	async function logout() {
 		try {
@@ -170,11 +211,11 @@ function App() {
 		state === "in" && data ? <>
 			<Panels data={data} guildId={selected} />
 			<footer className="mt-5 flex items-center justify-between gap-3">
-				Updated {new Date(data.asOf).toLocaleTimeString()}
+				{reconnecting ? "Reconnecting…" : "Updated " + new Date(data.asOf).toLocaleTimeString()}
 				<button onClick={() => refresh(version + 1)}>↻ Refresh</button>
 			</footer>
 		</> : <section className="mx-auto max-w-md text-center">
-			{state === "loading" && <p>Checking your session…</p>}
+			{state === "loading" && <p>{reconnecting ? "Reconnecting…" : "Checking your session…"}</p>}
 			{state === "out" && <>
 				<h3>Adventure log</h3>
 				<p>Check your character and your guild’s shared quest.</p>
