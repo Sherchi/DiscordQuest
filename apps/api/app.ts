@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { z } from "zod";
+import { AuthController, type Access } from "./auth";
 import type { GameRepository } from "@discordquest/game/storage/GameRepository";
 import { createProgressionService } from "@discordquest/game/ProgressionService";
 import { createGuildService, type GuildServiceApi } from "@discordquest/game/GuildService";
@@ -118,12 +119,13 @@ class BotController {
 @Module({})
 class AppModule {}
 
-export function createApi(repository: GameRepository, token: string) {
+export function createApi(repository: GameRepository, token: string, access?: Access) {
 	const progression = createProgressionService({ repository });
 	return NestFactory.create({
 		module: AppModule,
-		controllers: [HealthController, BotController],
+		controllers: [HealthController, BotController, ...(access ? [AuthController] : [])],
 		providers: [
+			{ provide: "ACCESS", useValue: access ?? null },
 			{ provide: "BOT_API_TOKEN", useValue: token },
 			{ provide: "GUILDS", useValue: createGuildService(progression) },
 			{ provide: "CHARACTERS", useValue: createCharacterService(progression) },

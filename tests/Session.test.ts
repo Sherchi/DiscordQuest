@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { test } from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { createPostgresGameRepository } from "@discordquest/database/repository";
+import { createApi } from "../apps/api/app";
+import { createAccess } from "../apps/api/auth";
+
+test("Discord login, sessions and guild access", async t => {
+	const client = new PGlite();
+	const db = drizzle(client);
+	await migrate(db, { migrationsFolder: join(__dirname, "../packages/database/migrations") });
+	const guildId = "111111111111111111";
+	const player = "222222222222222222";
+	const origin = "https://game.example";
+	let now = Date.now();
+	let membership = 200;
+	const send: typeof fetch = async (url, options) => {
+		const headers = new Headers(options?.headers);
+		if (String(url).endsWith("/oauth2/token")) {
+			assert.equal(options?.method, "POST");
+			return Response.json({ access_token: (options.body as URLSearchParams).get("code") });
+		}
+		if (String(url).endsWith("/users/@me")) {
+			return Response.json({ id: headers.get("authorization")?.slice(7) });
+		}
+		assert.equal(headers.get("authorization"), "Bot test-bot");
+		const id = String(url).split("/").pop();
+		return Response.json(membership === 200 ? { user: { id } } : { code: 10007 }, { status: membership });
+	};
+	const access = createAccess(db, {
+		sessionSecret: "s".repeat(32),
+		discord: { clientId: "test", clientSecret: "test", redirectUri: origin + "/api/auth/discord/callback", botToken: "test-bot" },
+	}, send, () => now);
+	const app = await createApi(createPostgresGameRepository(db), "b".repeat(64), access);
+	t.after(async () => { await app.close(); await client.close(); });
+	await app.listen(0, "127.0.0.1");
+	const url = await app.getUrl();
+	async function login(id: string) {
+		const start = await fetch(url + "/api/auth/discord", { redirect: "manual" });
+		const params = new URL(start.headers.get("location")!).searchParams;
+		assert.equal(params.get("scope"), "identify");
+		const cookie = start.headers.getSetCookie()[0]!.split(";")[0]!;
+		const callback = url + "/api/auth/discord/callback?code=" + id + "&state=" + params.get("state");
+		assert.equal((await fetch(callback, { redirect: "manual" })).status, 400);
+		const complete = await fetch(callback, { redirect: "manual", headers: { cookie } });
+		assert.equal(complete.status, 303);
+		const session = complete.headers.getSetCookie().find(value => value.includes("dq_session="))!;
+		assert.match(session, /HttpOnly; SameSite=Lax; Max-Age=2592000; Secure/);
+		return session.split(";")[0]!;
+	}
+	const get = (path: string, cookie: string) => fetch(url + "/api/" + path, { headers: { cookie } });
+	const check = "guilds/" + guildId + "/access";
+	const cookie = await login(player);
+	assert.deepEqual(await (await get("me", cookie)).json(), { userId: player });
+	assert.equal((await get(check, cookie)).status, 200);
+	membership = 503;
+	assert.equal((await get(check, cookie)).status, 503);
+	membership = 404;
+	assert.equal((await get(check, cookie)).status, 403);
+	assert.equal((await get("me", cookie)).status, 200);
+	const logout = (site: string) => fetch(url + "/api/auth/logout", { method: "POST", headers: { cookie, origin: site } });
+	assert.equal((await logout("https://other.example")).status, 403);
+	assert.equal((await logout(origin)).status, 204);
+	assert.equal((await get("me", cookie)).status, 401);
+	const expiring = await login(player);
+	now += 30 * 86400 * 1000;
+	assert.equal((await get("me", expiring)).status, 401);
+});
