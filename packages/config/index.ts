@@ -75,8 +75,13 @@ export function apiConfig(env: Environment, mode: "development" | "production") 
 		(dev ? callback.origin !== "http://localhost:5173" : callback.protocol !== "https:")) {
 		throw new ConfigurationError("Invalid Discord redirect URI for this environment.");
 	}
+	const key = dev ? "DEV_DASHBOARD_INTERVAL_MS" : "DASHBOARD_INTERVAL_MS";
+	const dashboardIntervalMs = Number(env[key] ?? 2000);
+	if (!Number.isInteger(dashboardIntervalMs) || dashboardIntervalMs < 1 || dashboardIntervalMs > 2_147_483_647) {
+		throw new ConfigurationError(`Invalid ${key}. Use a positive millisecond timer interval.`);
+	}
 	return {
-		databaseUrl, sessionSecret, botApiToken: botApiToken(env, mode),
+		dashboardIntervalMs, databaseUrl, sessionSecret, botApiToken: botApiToken(env, mode),
 		discord: {
 			botToken: setting(env, "DISCORD_TOKEN", dev),
 			clientId: clientId(env, dev),

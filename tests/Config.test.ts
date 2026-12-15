@@ -24,6 +24,9 @@ const prod = {
 test("apps select their own settings and never fall back to the other environment", () => {
 	const both = { ...prod, ...dev };
 	assert.equal(apiConfig(both, "development").botApiToken, dev.DEV_BOT_API_TOKEN);
+	assert.equal(apiConfig(both, "development").dashboardIntervalMs, 2000);
+	assert.equal(apiConfig({ ...both, DEV_DASHBOARD_INTERVAL_MS: "500" }, "development").dashboardIntervalMs, 500);
+	assert.throws(() => apiConfig({ ...both, DASHBOARD_INTERVAL_MS: "0" }, "production"), ConfigurationError);
 	assert.equal(apiConfig(both, "production").botApiToken, prod.BOT_API_TOKEN);
 	assert.throws(() => apiConfig({ ...dev, DEV_BOT_API_TOKEN: dev.DEV_SESSION_SECRET }, "development"), ConfigurationError);
 	assert.throws(() => apiConfig({ ...dev, DEV_BOT_API_TOKEN: "short" }, "development"), ConfigurationError);

@@ -34,13 +34,15 @@ test("sign in, view progress, refresh and sign out on desktop and mobile", async
 				invites: [{ id: "345678901234567890", name: "New realm", url: "https://discord.com/oauth2/authorize?guild_id=345678901234567890" }],
 			} });
 			const visitor = path.includes("234567890123456789");
-			return route.fulfill({ json: {
-				asOf: Date.now(),
+			assert.ok(path.endsWith("/dashboard/stream"));
+			const snapshot = {
+				asOf: Date.now(), intervalMs: 2000,
 				character: visitor ? null : { name: "Mira", race: "Elf", className: "Mage", level: 4, contribution: 8,
-					experience: bar, task: bar, activity: "Returning home", quest: "Find a map", questProgress: bar },
+					experience: bar, task: { position: 0, max: 10000 }, activity: "Returning home", quest: "Find a map", questProgress: bar },
 				guild: { name: visitor ? "Guild of Explorers" : "Guild of Adventurers", level: 3, members: 5, completed: 4, rate: 8,
 					total: 44, quest: { name: "Search the tower", progress, target: 100 } },
-			} });
+			};
+			return route.fulfill({ contentType: "text/event-stream", body: "retry: 500\ndata: " + JSON.stringify(snapshot) + "\n\n" });
 		});
 		await page.goto(server.resolvedUrls.local[0]);
 		await page.getByText("Sign in with Discord").click();
@@ -56,6 +58,9 @@ test("sign in, view progress, refresh and sign out on desktop and mobile", async
 		await page.getByText("Mira").waitFor();
 		await page.getByText("Search the tower").waitFor();
 		assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+		await page.waitForFunction(() => document.querySelector('progress[aria-label="Task (ms)"]')?.value > 0);
+		progress = 40;
+		await page.getByText("40 / 100").waitFor();
 		progress = 50;
 		await page.getByText("Refresh").click();
 		await page.getByText("50 / 100").waitFor();

@@ -31,3 +31,11 @@ Validation failures return 400. Missing or invalid service credentials return 40
 Run `npm run db:migrate` in development before using the server switcher. Discord login requests `identify guilds` and stores server IDs, names and invite eligibility in the session. Signing in again refreshes this list. Sessions created before the migration can still list existing characters.
 
 `GET /api/me/servers` uses the browser session to list available servers and the signed-in player's character summaries. The API verifies current membership before returning game data. Invite eligibility reflects permissions at sign-in.
+
+## Live dashboard
+
+`GET /api/guilds/:guildId/dashboard/stream` uses the session cookie and sends Server-Sent Events. Each message contains the current dashboard snapshot plus `intervalMs`. The first viewer triggers catch-up immediately. Additional tabs join the next scheduled tick. Keep response buffering disabled for this route. Clients reconnect for a fresh snapshot without replaying events.
+
+The API runs one timer per watched guild in a single API process. A busy tick skips overlapping intervals. Membership checks happen outside the transaction. One transaction advances the guild and prepares separate snapshots for the verified viewers. The last disconnect clears the timer. A transaction already underway may finish.
+
+The default interval is 2000 milliseconds. Set `DEV_DASHBOARD_INTERVAL_MS` in `.env.development` or `DASHBOARD_INTERVAL_MS` in production to override it, then restart the API. Shorter intervals increase Discord membership requests and database load.
