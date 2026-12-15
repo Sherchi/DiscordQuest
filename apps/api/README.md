@@ -6,6 +6,10 @@ Keep `/internal/bot` off public reverse proxies. The Vite proxy forwards only `/
 
 ## Routes
 
+Two additional bot-authenticated POST routes handle membership. `/internal/bot/membership/:guildId/:userId` requests verification after a removal event. `/internal/bot/membership/reconcile` schedules a scan after bot startup. Concurrent scans share one run. Neither endpoint accepts a caller's claim that a player has left.
+
+Only a Discord member lookup returning 404 with [Unknown Member (10007)](https://docs.discord.com/developers/topics/opcodes-and-status-codes#json-json-error-codes) or a verified later join time ends a character. A missing server, rate limit, permission error or network failure leaves it intact. The transaction checks the original character's birth timestamp before removing it.
+
 Paths below are relative to `/internal/bot/guilds/:guildId`. Use Discord IDs as decimal strings. Send JSON bodies with only the listed fields.
 
 | Method | Relative path | Body | Result |

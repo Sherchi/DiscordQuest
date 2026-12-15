@@ -18,6 +18,9 @@ test("Discord login, sessions and guild access", async t => {
 	const origin = "https://game.example";
 	let now = Date.now();
 	let membership = 200;
+	let errorCode = 10007;
+	let joinedAt: string | null = null;
+	let delayed: (() => Promise<Response>) | undefined;
 	const send: typeof fetch = async (url, options) => {
 		const headers = new Headers(options?.headers);
 		if (String(url).endsWith("/oauth2/token")) {
@@ -29,7 +32,10 @@ test("Discord login, sessions and guild access", async t => {
 		}
 		assert.equal(headers.get("authorization"), "Bot test-bot");
 		const id = String(url).split("/").pop();
-		return Response.json(membership === 200 ? { user: { id } } : { code: 10007 }, { status: membership });
+		if (String(url).includes("/guilds/444444444444444444/")) return Response.json({ user: { id } });
+		if (delayed) return delayed();
+		if (membership === 0) throw new Error("Network unavailable");
+		return Response.json(membership === 200 ? { user: { id }, joined_at: joinedAt } : { code: errorCode }, { status: membership });
 	};
 	const access = createAccess(db, {
 		sessionSecret: "s".repeat(32),
@@ -70,13 +76,62 @@ test("Discord login, sessions and guild access", async t => {
 	const guest = await (await get(path + "?userId=" + player, other)).json();
 	assert.partialDeepStrictEqual(guest, { character: null, guild: { quest: { name: snapshot.guild.quest.name } } });
 	assert.doesNotMatch(JSON.stringify(guest), /Mira/);
+	const otherGuild = "444444444444444444";
+	await bot.guilds!.ensureGuild(otherGuild, "Other server");
+	const hero = { userId: player, name: "Second", race: "Land Squid", class: "Battle-Felon" };
+	await bot.characters.createPlayerCharacter({ ...hero, guildId: otherGuild });
+	for (const status of [0, 403, 429, 500]) {
+		membership = status;
+		await assert.rejects(bot.membership!.verify(guildId, player));
+	}
+	membership = 404;
+	errorCode = 10004; // Unknown Guild is not evidence of a player leaving.
+	await assert.rejects(bot.membership!.verify(guildId, player));
+	errorCode = 10007;
 	membership = 503;
 	assert.equal((await get(path, cookie)).status, 503);
 	assert.equal((await get(check, cookie)).status, 503);
+	const before = await bot.guilds!.getLeaderboard(guildId);
+	assert.equal(before.entries[0]?.userName, "Mira");
+	assert.ok(before.guild.totalContributionEarned > 0);
 	membership = 404;
+	await bot.membership!.verify(guildId, player);
+	const after = await bot.guilds!.getLeaderboard(guildId);
+	assert.deepEqual(after.entries, []);
+	assert.equal(after.guild.totalContributionEarned, before.guild.totalContributionEarned);
+	assert.equal((await bot.characters.getPlayerCharacter({ guildId: otherGuild, userId: player }))?.Traits.Name, "Second");
 	assert.equal((await get(path, cookie)).status, 403);
 	assert.equal((await get(check, cookie)).status, 403);
 	assert.equal((await get("me", cookie)).status, 200);
+	membership = 200;
+	assert.partialDeepStrictEqual(await (await get(path, cookie)).json(), { character: null });
+	await bot.characters.createPlayerCharacter({ ...hero, guildId });
+	membership = 404;
+	await access.reconcile();
+	membership = 200;
+	assert.equal(await bot.characters.getPlayerCharacter({ guildId, userId: player }), null);
+	const old = await bot.characters.createPlayerCharacter({ ...hero, guildId });
+	while (Date.now() <= old.birthstamp) await new Promise(resolve => setTimeout(resolve, 2));
+	joinedAt = new Date().toISOString();
+	await access.reconcile();
+	assert.equal(await bot.characters.getPlayerCharacter({ guildId, userId: player }), null);
+	joinedAt = null;
+	await bot.characters.createPlayerCharacter({ ...hero, guildId });
+	let release!: (response: Response) => void;
+	const response = new Promise<Response>(resolve => { release = resolve; });
+	let started!: () => void;
+	const waiting = new Promise<void>(resolve => { started = resolve; });
+	delayed = () => { started(); return response; };
+	const scan = access.reconcile();
+	await waiting;
+	delayed = undefined;
+	membership = 404;
+	await bot.membership!.verify(guildId, player);
+	membership = 200;
+	await bot.characters.createPlayerCharacter({ ...hero, name: "Replacement", guildId });
+	release(Response.json({ code: 10007 }, { status: 404 }));
+	await scan;
+	assert.equal((await bot.characters.getPlayerCharacter({ guildId, userId: player }))?.Traits.Name, "Replacement");
 	const logout = (site: string) => fetch(url + "/api/auth/logout", { method: "POST", headers: { cookie, origin: site } });
 	assert.equal((await logout("https://other.example")).status, 403);
 	assert.equal((await logout(origin)).status, 204);

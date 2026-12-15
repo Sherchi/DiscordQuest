@@ -13,9 +13,15 @@ async function bootstrap() {
 	pool.on("error", () => console.error("An idle PostgreSQL connection failed."));
 	try {
 		const db = drizzle(pool);
-		const app = await createApi(createPostgresGameRepository(db), config.botApiToken, createAccess(db, config));
+		const access = createAccess(db, config);
+		const app = await createApi(createPostgresGameRepository(db), config.botApiToken, access);
 		await app.listen(3000, "127.0.0.1");
+		const scan = () => access.reconcile().catch(() => console.warn("Membership scan deferred."));
+		void scan();
+		const timer = setInterval(scan, 15 * 60_000);
+		timer.unref();
 		const stop = () => {
+			clearInterval(timer);
 			process.off("SIGINT", stop);
 			process.off("SIGTERM", stop);
 			void app.close().finally(() => pool.end()).catch(() => {
