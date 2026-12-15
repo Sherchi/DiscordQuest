@@ -13,6 +13,7 @@ test("sign in, view progress, refresh and sign out on desktop and mobile", async
 		page.setDefaultTimeout(5000);
 		let signedIn = false;
 		let progress = 30;
+		let revoked = false;
 		const bar = { position: 7, max: 20 };
 		await page.route("**/api/**", async route => {
 			const path = new URL(route.request().url()).pathname;
@@ -35,6 +36,7 @@ test("sign in, view progress, refresh and sign out on desktop and mobile", async
 			} });
 			const visitor = path.includes("234567890123456789");
 			assert.ok(path.endsWith("/dashboard/stream"));
+			if (revoked) return route.fulfill({ contentType: "text/event-stream", body: "event: revoked\ndata: denied\n\n" });
 			const snapshot = {
 				asOf: Date.now(), intervalMs: 2000,
 				character: visitor ? null : { name: "Mira", race: "Elf", className: "Mage", level: 4, contribution: 8,
@@ -64,7 +66,10 @@ test("sign in, view progress, refresh and sign out on desktop and mobile", async
 		progress = 50;
 		await page.getByText("Refresh").click();
 		await page.getByText("50 / 100").waitFor();
-		await page.getByLabel("Server", { exact: true }).selectOption("all");
+		revoked = true;
+		await page.getByText(/don’t have access/).waitFor();
+		assert.equal(await page.getByText("Mira").count(), 0);
+		await page.getByRole("link", { name: "All servers" }).click();
 		await page.getByText("Your servers").waitFor();
 		await page.getByText("Sign out").click();
 		await page.getByText("Sign in with Discord").waitFor();

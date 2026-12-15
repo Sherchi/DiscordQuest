@@ -97,7 +97,8 @@ test("guild transactions preserve progress across independent callers", async t 
 		const next = () => new Promise<number>(resolve => { received = resolve; });
 		const viewer = {
 			userId: player.userId, verify: async () => player.userId,
-			send: (data: { guild: { total: number } }) => received(data.guild.total),
+			// Let all viewers finish their asynchronous delivery before ticking the fake clock.
+			send: (data: { guild: { total: number } }) => setImmediate(received, data.guild.total),
 			close: () => assert.fail("unexpected stream failure"),
 		};
 		const first = next();
