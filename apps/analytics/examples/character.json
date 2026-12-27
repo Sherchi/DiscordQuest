@@ -1,0 +1,10 @@
+{
+    "guild_id": "123456789",
+    "user_id": "987654321",
+    "level": 42,
+    "current_gold": 5000,
+    "guild_contribution_total": 1234.5,
+    "lifetime_gold": 150000,
+    "items_sold": 250,
+    "quests_completed": 45
+}
