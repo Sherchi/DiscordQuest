@@ -1,10 +1,40 @@
 {
-    "guild_id": "123456789",
-    "user_id": "987654321",
+    "guild_id": "example-guild",
+    "user_id": "example-user",
+    "name": "Sherchi",
+    "character_class": "Voodoo Princess",
+    "race": "Elf",
     "level": 42,
-    "current_gold": 5000,
-    "guild_contribution_total": 1234.5,
-    "lifetime_gold": 150000,
-    "items_sold": 250,
-    "quests_completed": 45
+    "act": 3,
+    "created_at_ms": 1735689600000,
+    "tasks_completed": 3600,
+    "elapsed_seconds": 7200,
+    "current_gold": 1240,
+    "lifetime_gold": 8650,
+    "guild_contribution_total": 432.5,
+    "items_sold": 158,
+    "quests_completed": 24,
+    "stats": {
+        "strength": 12,
+        "constitution": 16,
+        "dexterity": 18,
+        "intelligence": 25,
+        "wisdom": 19,
+        "charisma": 22,
+        "max_HP": 320,
+        "max_MP": 480
+    },
+    "equipment": {
+        "Weapon": "Slightly Disappointed Sword",
+        "Shield": "Unreasonably Heavy Door",
+        "Helm": "Crown of Second Thoughts",
+        "Hauberk": "Chainmail of Mixed Messages",
+        "Brassairts": "Enchanted Shoulder Pads",
+        "Vambraces": "Bracers of Fine Print",
+        "Gauntlets": "Gloves of Questionable Grip",
+        "Gambeson": "Quilted Coat of Comfort",
+        "Cuisses": "Thigh Guards of Reluctant Valor",
+        "Greaves": "Shin Guards of Coffee Table Detection",
+        "Sollerets": "Steel Shoes of Loud Sneaking"
+    }
 }
