@@ -1,4 +1,23 @@
 from pydantic import BaseModel, ConfigDict, Field
+from .equipment import Equipment
+
+
+class CharacterAttributes(BaseModel):
+        model_config = ConfigDict(
+            strict=True,
+            extra="forbid",
+            frozen=True
+        )
+
+        strength: int = Field(ge=0)
+        constitution: int = Field(ge=0)
+        dexterity: int = Field(ge=0)
+        intelligence: int = Field(ge=0)
+        wisdom: int = Field(ge=0)
+        charisma: int = Field(ge=0)
+
+        max_HP: int = Field(ge=0)
+        max_MP: int = Field(ge=0)
 
 
 class CharacterSnapshot(BaseModel):
@@ -10,6 +29,17 @@ class CharacterSnapshot(BaseModel):
 
     guild_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
     user_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = Field(min_length=1, max_length=80, pattern=r"\S")
+    character_class: str = Field(min_length=1)
+    race: str = Field(min_length= 1)
+    tasks_completed: int = Field(ge=0)
+    elapsed_seconds: int = Field(ge=0)
+    act: int = Field(ge=1)
+    created_at_ms: int = Field(ge=0)
+
+    stats: CharacterAttributes
+    equipment: Equipment
+
 
     level: int = Field(ge=1)
     current_gold: int = Field(ge=0)
