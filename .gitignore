@@ -6,3 +6,4 @@ saves/
 !.env.example
 ./Keys.txt
 /.agents/skills/
+.vscode
