@@ -19,6 +19,29 @@ class CharacterAttributes(BaseModel):
         max_HP: int = Field(ge=0)
         max_MP: int = Field(ge=0)
 
+        @property
+        def total_stats(self) -> int:
+            total = (
+                self.strength 
+                + self.constitution 
+                + self.dexterity
+                + self.intelligence
+                + self.wisdom
+                + self.charisma
+            )
+            
+            return total
+
+        @property
+        def highest_attribute(self) -> tuple[str,int]:
+            """Return the strongest primary attribute, breaking ties in declaration order."""
+            primary = (
+                "strength", "constitution", "dexterity",
+                "intelligence", "wisdom", "charisma",
+            )
+            stat_amount = max(self.charisma,self.wisdom,self.intelligence,self.dexterity,self.constitution,self.strength)
+            return (max(primary, key=lambda name: getattr(self, name)),stat_amount)
+
 
 class CharacterSnapshot(BaseModel):
     model_config = ConfigDict(
@@ -56,3 +79,8 @@ class CharacterSnapshot(BaseModel):
     @property
     def character_key(self) -> tuple[str, str]:
         return self.guild_id, self.user_id
+
+    @property
+    def activities_per_hour(self) -> float:
+        perHour = self.tasks_completed/self.elapsed_seconds*3600
+        return perHour
